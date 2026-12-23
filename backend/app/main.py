@@ -79,6 +79,8 @@ def initialize_database():
                 "DEFAULT 'student' CHECK (role IN ('admin', 'teacher', 'student'))"
             ))
 
+    authoring.initialize_subjects_and_schema()
+
     # Bootstrap only when no administrator exists; never promote an old account.
     with SessionLocal() as db:
         if db.scalar(select(User.id).where(User.role == Role.ADMIN.value).limit(1)) is not None:
@@ -115,7 +117,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[FRONTEND_ORIGIN],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
 
@@ -210,5 +212,6 @@ def create_user(data: Credentials, admin: User = Depends(require_admin), db: Ses
     return user_out(user)
 
 
-from . import exams
+from . import exams, authoring
 app.include_router(exams.router)
+app.include_router(authoring.router)

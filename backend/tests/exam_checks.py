@@ -105,11 +105,12 @@ def check_student_exam_flow(test, app, admin):
         test.assertEqual(student.get(path).json()["rank"], 2)
         test.assertEqual(other.get("/student/exams").json()[0]["status"], "expired")
 
-        from app.exams import Exam, ExamSection
+        from app.exams import Exam, ExamSection, Subject
+        from sqlalchemy import select
         from app.seed_demo import question
         with SessionLocal() as db:
             test_exam = Exam(code="deadline-test", title="Deadline test", description="", duration_minutes=1,
-                             published=True, sections=[ExamSection(title="Math", position=1, questions=[
+                             published=True, sections=[ExamSection(title="Math", subject_id=db.scalar(select(Subject.id).where(Subject.code == "maths")), position=1, questions=[
                                  question(1, "2 + 2?", ["4", "5"], [0], "Two plus two is four.")
                              ])])
             db.add(test_exam)

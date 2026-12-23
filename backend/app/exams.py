@@ -21,6 +21,15 @@ def utc(value):
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
+class Subject(Base):
+    __tablename__ = "subjects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(150))
+    name_key: Mapped[str] = mapped_column(String(300), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+
+
 class Exam(Base):
     __tablename__ = "exams"
     __table_args__ = (CheckConstraint("duration_minutes > 0", name="exam_positive_duration"),)
@@ -30,6 +39,8 @@ class Exam(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     duration_minutes: Mapped[int] = mapped_column(Integer)
     published: Mapped[bool] = mapped_column(Boolean, default=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     sections: Mapped[list["ExamSection"]] = relationship(order_by="ExamSection.position", cascade="all, delete-orphan")
 
 
@@ -38,6 +49,7 @@ class ExamSection(Base):
     __table_args__ = (UniqueConstraint("exam_id", "position"), CheckConstraint("position > 0"))
     id: Mapped[int] = mapped_column(primary_key=True)
     exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), index=True)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id"), index=True)
     title: Mapped[str] = mapped_column(String(150))
     position: Mapped[int] = mapped_column(Integer)
     questions: Mapped[list["Question"]] = relationship(order_by="Question.position", cascade="all, delete-orphan")
@@ -275,7 +287,7 @@ def list_exams(student: User = Depends(require_student), db: Session = Depends(g
 def start_exam(exam_id: int, data: StartRequest, student: User = Depends(require_student), db: Session = Depends(get_db)):
     if not data.agreed:
         raise HTTPException(422, "Accept the instructions before starting.")
-    exam = db.scalar(select(Exam).where(Exam.id == exam_id, Exam.published.is_(True)))
+    exam = db.scalar(select(Exam).where(Exam.id == exam_id, Exam.published.is_(True)).with_for_update())
     if not exam:
         raise HTTPException(404, "Exam not available.")
     # Serialize repeated start requests for this student on PostgreSQL.

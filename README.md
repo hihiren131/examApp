@@ -14,9 +14,11 @@ Next.js + React frontend, FastAPI backend and PostgreSQL database.
 | View own dashboard | Yes | Yes | Yes |
 | List user accounts | Yes | No | No |
 | Create accounts (all three roles) | Yes | No | No |
+| Manage subjects | Yes | Yes | No |
+| Create/edit/publish exams | Yes | Yes | No |
 | Public registration | No | No | No |
 
-The student dashboard includes timed exams and results. Teacher exam-authoring, course and subscription functions are not implemented yet.
+The student dashboard includes timed exams and results. Admins and teachers have subject and exam authoring dashboards. Course and subscription functions are not implemented yet.
 
 ## Start on your computer
 
@@ -71,7 +73,7 @@ flag/unflag for review, clear answers, submit, and review results. The display
 uses a distinct examApp layout and supports narrow screens.
 
 Local Docker Compose seeds an original seven-question, ten-minute practice exam
-in three sections (including multi-select and Gujarati content). Set
+in three subject sections (including multi-select and Gujarati content). Set
 `SEED_DEMO_EXAM=false` before first launch to prevent sample data creation.
 Existing demo data is not deleted by this switch. Real question banks and
 answer keys must not be committed to a public repository.
@@ -125,11 +127,10 @@ synchronizes its countdown with server time and saves selections immediately.
   percentile (% of finalized attempts scoring strictly below the student).
   Rank and percentile update as more students finish. Solutions are returned
   only after the student's attempt is finalized.
-- Authoring, publishing workflows, subscriptions/assignments, retakes, question
-  media, partial credit, per-question time tracking and exam proctoring are
-  future features. Treat published exam content as immutable; do not manually
-  change questions/options/marks while attempts exist. Add exam versioning and
-  proper migrations before implementing authoring.
+- Subscriptions/assignments, retakes, question media, partial credit, per-question
+  time tracking and exam proctoring are future features. Do not manually change
+  published questions/options/marks while attempts exist. The staff dashboard
+  uses draft editing, publication locking and duplication for a new exam.
 - Run the existing automated check with `python -m unittest discover -s tests -v`
   from backend. It covers role restrictions, attempt ownership, one-attempt
   rule, saved/review state, option validation, single/multiple scoring, result
@@ -140,3 +141,91 @@ The student UI was also exercised with Chromium at desktop and mobile widths
 against the FastAPI/SQLite development API: login, instruction acceptance,
 single- and multi-select choices, refresh/resume, review flag, submission and
 solution filters. The timer remains visible while scrolling the exam.
+
+## Staff subject and exam dashboards
+
+Both administrators and teachers may manage the shared subject catalogue and all
+exams. Only administrators can create user accounts. Students cannot access
+staff endpoints or answer keys for unfinished attempts.
+
+### Prefilled subjects
+
+- Maths
+- History (with special reference to Gujarat)
+- Cultural Heritage (India & Gujarat)
+- Indian Polity, Constitution, Social Justice & International Relations
+- Reasoning & General Mental Ability
+- Indian & Gujarat Economy and Planning
+- Geography (Physical, Indian, and Gujarat)
+- Science, Technology & Environment
+- Current Events
+
+On startup, missing default subjects are seeded by stable identifiers, so
+renaming a default subject does not create a second copy at restart. The Subjects
+dashboard allows adding, searching and editing names/descriptions; duplicate
+names are rejected case-insensitively. A subject's ID remains stable when renamed.
+
+### Exam builder
+
+1. Open **Exams → Create exam**. Enter the title, optional description and
+   duration in minutes.
+2. Add one section for each chosen subject. All questions in a section belong
+   to that subject. Add/remove/reorder sections and questions.
+3. For each question, enter the prompt, single-select or multi-select MCQ type,
+   positive marks and nonnegative wrong-answer deduction, 2–20 distinct options,
+   correct option(s), and optional explanation. Scores support two decimal places.
+4. Question count and maximum marks are calculated from the question structure.
+   One overall timer applies to the exam. The builder supports up to 500
+   questions per exam and 100 subject sections.
+5. Save a draft, reopen and edit it, then publish when ready. Students see
+   published exams immediately. Empty drafts can be saved, but every section
+   needs questions before publication.
+6. Published exams are read-only. An unused published exam can be returned to
+   draft; once a student has an attempt, duplicate the exam to create an editable
+   draft instead. Duplication does not copy attempts/results.
+
+### Schema upgrade
+
+The new `subjects` table stores a unique stable code, subject name, normalized
+unique name and optional description. `exam_sections.subject_id` is a foreign key
+to the subject (questions inherit the subject through their section).
+The existing section title is retained as a historical snapshot, so a subject
+rename cannot rewrite results for old student attempts. Saving a draft captures
+the current catalogue name.
+`exams.revision` prevents stale concurrent authoring updates;
+`exams.created_by_id` records the creating staff account for new exams.
+The startup migration backfills previous section subjects (Maths and Reasoning
+aliases are recognized; additional legacy subjects are preserved when necessary).
+Existing exams, choices, attempt IDs and scores are not replaced.
+
+Back up PostgreSQL before applying an upgrade. The built-in startup migration
+is designed for a single backend instance; use a managed migration workflow
+before a multi-instance production deployment.
+
+### Staff API
+
+| Method | Endpoint |
+| --- | --- |
+| GET | `/staff/subjects` |
+| POST | `/staff/subjects` |
+| PUT | `/staff/subjects/{subject_id}` |
+| GET | `/staff/exams` |
+| POST | `/staff/exams` |
+| GET | `/staff/exams/{exam_id}` |
+| PUT | `/staff/exams/{exam_id}` (requires current revision) |
+| POST | `/staff/exams/{exam_id}/publish` (requires current revision) |
+| POST | `/staff/exams/{exam_id}/return-to-draft` (requires current revision, no attempts) |
+| POST | `/staff/exams/{exam_id}/duplicate` |
+
+All staff routes reject students and unauthenticated users. Write routes verify
+the frontend origin; publication and draft changes lock the same PostgreSQL
+exam row as attempt start. The backend test covers all three roles, legacy
+subject migration, rename persistence, question validation, draft edits,
+revision conflicts, publication, attempt immutability, duplication and scoring.
+The automated integration database is SQLite; PostgreSQL/Docker and concurrent
+production load testing remain pending.
+
+The teacher-to-student workflow was also exercised in Chromium at desktop and
+mobile widths: add/edit a subject, create a two-section draft with single- and
+multi-select questions, reopen, publish, sign in as a student, complete and
+grade the newly authored exam.
