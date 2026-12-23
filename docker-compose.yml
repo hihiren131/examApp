@@ -24,6 +24,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       FRONTEND_ORIGIN: http://localhost:3000
       COOKIE_SECURE: "false"
+      SEED_DEMO_EXAM: ${SEED_DEMO_EXAM:-true}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

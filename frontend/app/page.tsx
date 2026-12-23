@@ -1,6 +1,7 @@
 "use client";
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import StudentExams from "./components/StudentExams";
 
 type Role = "admin" | "teacher" | "student";
 type User = { id: number; email: string; role: Role };
@@ -104,15 +105,15 @@ export default function Home() {
   }
 
   return <main className="page">
-    <section className={`panel ${user?.role === "admin" ? "admin-panel" : ""}`}>
+    <section className={`panel ${user?.role === "admin" ? "admin-panel" : user?.role === "student" ? "student-panel" : ""}`}>
       <header className="header">
-        <div className="brand"><div className="brandIcon">S</div><span>Simple<span className="brandAccent">Login</span></span></div>
+        <div className="brand"><div className="brandIcon">E</div><span>exam<span className="brandAccent">App</span></span></div>
         {user && <button className="secondary" onClick={logout} disabled={busy}>{busy ? "Please wait…" : "Log out"}</button>}
       </header>
       {checking ? <div className="content"><p role="status">Checking your session…</p></div> :
       user ? <div className="content">
         <div className="signed-in"><span className="role-badge" >{labels[user.role]}</span><span>{user.email}</span></div>
-        {user.role === "admin" ? <AdminDashboard user={user}/> :
+        {user.role === "admin" ? <AdminDashboard user={user}/> : user.role === "student" ? <StudentExams/> :
           <><h1>{labels[user.role]} dashboard</h1><p className="sub">Welcome back! You are signed in to your {user.role} account.</p>
           <div className="account"><span className="avatar">{user.email[0].toUpperCase()}</span><div><strong>{user.email}</strong><small>{labels[user.role]} · Account active</small></div></div></>}
         {message && <p className="message" role="alert">{message}</p>}

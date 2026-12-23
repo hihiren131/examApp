@@ -1,4 +1,6 @@
 import os
+import asyncio
+from contextlib import suppress
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from enum import Enum
@@ -96,7 +98,16 @@ def initialize_database():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_database()
-    yield
+    if os.getenv("SEED_DEMO_EXAM", "false").lower() == "true":
+        from .seed_demo import seed_demo
+        seed_demo()
+    task = asyncio.create_task(exams.deadline_worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 app = FastAPI(title="Role-based Login API", version="2.0.0", lifespan=lifespan)
@@ -197,3 +208,7 @@ def create_user(data: Credentials, admin: User = Depends(require_admin), db: Ses
     db.refresh(user)
     # Do not replace the administrator's session with the new user's session.
     return user_out(user)
+
+
+from . import exams
+app.include_router(exams.router)

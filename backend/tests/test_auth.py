@@ -72,11 +72,13 @@ class RoleAccessTests(unittest.TestCase):
                         teacher = db.scalar(select(User).where(User.email == "teacher@example.com"))
                         self.assertNotEqual(teacher.password_hash, "user-test-password")
                         self.assertTrue(password_hash.verify("user-test-password", teacher.password_hash))
+                    from exam_checks import check_student_exam_flow
+                    check_student_exam_flow(self, app, admin)
                     self.assertEqual(admin.post("/auth/logout").status_code, 200)
                     self.assertEqual(admin.get("/admin/users").status_code, 401)
                 with TestClient(app) as restarted:
                     self.assertEqual(restarted.post("/auth/login", json=data).status_code, 200)
-                    self.assertEqual(len(restarted.get("/admin/users").json()), 5)
+                    self.assertEqual(len(restarted.get("/admin/users").json()), 6)
             finally:
                 engine.dispose()
 
