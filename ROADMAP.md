@@ -27,7 +27,9 @@ Status as of 24 December 2026. Items below are proposed priorities; no dates, co
 - [ ] User editing, password reset/rotation, deactivate/reactivate and account lifecycle.
 - [ ] Teacher ownership/assignment permissions and access policy.
 - [ ] Exam scheduling, exam assignment/batches and publish/unpublish policy.
-- [ ] Retake policy, attempt history and result comparison.
+- [x] Configurable exam type policies and sequential free retakes with history.
+- [ ] Purchase/entitlement flow for paid exams, including payment reconciliation and access grants; paid exams remain locked until implemented.
+- [ ] Retake comparison and student-based leaderboard definition for exams allowing multiple attempts.
 - [x] English/Gujarati question-language selection and translation fields (seeded practice exam translated).
 - [ ] Reusable question bank, import/export or spreadsheet upload, media support. Further translation management/QA may be expanded.
 - [ ] Extended staff results dashboard, exports, question-level analytics, audit history.
