@@ -25,13 +25,16 @@ def check_student_exam_flow(test, app, admin):
         exam_id = exams[0]["id"]
         test.assertEqual(exams[0]["status"], "available")
         test.assertEqual(exams[0]["question_count"], 7)
+        test.assertEqual(exams[0]["available_languages"], ["en", "gu"])
         test.assertEqual(student.post(f"/student/exams/{exam_id}/start", json={"agreed":False}).status_code, 422)
         state = student.post(f"/student/exams/{exam_id}/start", json={"agreed":True}).json()
         test.assertEqual(state["status"], "in_progress")
+        test.assertEqual(state["language"], "en")
         aid = state["id"]
         path = f"/student/attempts/{aid}"
         repeat = student.post(f"/student/exams/{exam_id}/start", json={"agreed":True}).json()
         test.assertEqual(repeat["id"], aid)
+        test.assertEqual(repeat["language"], "en")
         test.assertEqual(repeat["deadline_at"], state["deadline_at"])
         qs = [q for s in state["sections"] for q in s["questions"]]
         test.assertTrue(qs[0]["visited"])
@@ -40,6 +43,8 @@ def check_student_exam_flow(test, app, admin):
         test.assertNotIn("correct_option_ids", qs[0])
         test.assertNotIn("explanation", qs[0])
         test.assertNotIn("is_correct", qs[0]["options"][0])
+        test.assertEqual(qs[6]["prompt"], "In which city of Gujarat is Rani ki Vav located?")
+        test.assertEqual(qs[6]["options"][2]["label"], "Patan")
 
         def update(q, **kwargs):
             return student.post(path+"/response", json={"question_id":q["id"], **kwargs})
