@@ -6,15 +6,16 @@ type Subject = {id:number;name:string;description:string};
 type Option = {label:string;label_gu?:string|null;is_correct:boolean};
 type Question = {prompt:string;prompt_gu?:string|null;explanation_gu?:string|null;kind:"single"|"multiple";positive_marks:string;negative_marks:string;explanation:string;options:Option[]};
 type Section = {subject_id:number;questions:Question[];title?:string};
-type Draft = {title:string;description:string;duration_minutes:string;sections:Section[]};
-type Summary = {id:number;title:string;description:string;duration_minutes:number;published:boolean;revision:number;question_count:number;section_count:number;maximum_marks:number;attempt_count:number};
+type ExamTypeOption = {code:string;name:string;allows_retakes:boolean;requires_access:boolean};
+type Draft = {title:string;description:string;duration_minutes:string;exam_type_code:string;sections:Section[]};
+type Summary = {id:number;title:string;description:string;duration_minutes:number;exam_type_code:string;exam_type_name:string;published:boolean;revision:number;question_count:number;section_count:number;maximum_marks:number;attempt_count:number};
 type Detail = Summary & {sections:{subject_id:number;title:string;questions:(Omit<Question,"positive_marks"|"negative_marks">&{positive_marks:number;negative_marks:number})[]}[]};
 type Notice = {text:string;error:boolean};
 const message = (e:unknown) => e instanceof Error?e.message:"Unable to complete this request.";
 const request = (method:string,data?:unknown):RequestInit => ({method,...(data===undefined?{}:{body:JSON.stringify(data)})});
 const blankQuestion=():Question=>({prompt:"",prompt_gu:"",explanation_gu:"",kind:"single",positive_marks:"1",negative_marks:"0.25",explanation:"",options:Array.from({length:4},()=>({label:"",label_gu:"",is_correct:false}))});
-const blankExam=():Draft=>({title:"",description:"",duration_minutes:"60",sections:[]});
-function toDraft(d:Detail):Draft{return {title:d.title,description:d.description,duration_minutes:String(d.duration_minutes),sections:d.sections.map(s=>({...s,questions:s.questions.map(q=>({...q,positive_marks:String(q.positive_marks),negative_marks:String(q.negative_marks)}))}))};}
+const blankExam=():Draft=>({title:"",description:"",duration_minutes:"60",exam_type_code:"free",sections:[]});
+function toDraft(d:Detail):Draft{return {title:d.title,description:d.description,duration_minutes:String(d.duration_minutes),exam_type_code:d.exam_type_code,sections:d.sections.map(s=>({...s,questions:s.questions.map(q=>({...q,positive_marks:String(q.positive_marks),negative_marks:String(q.negative_marks)}))}))};}
 function move<T>(items:T[],index:number,delta:number):T[]{const result=[...items];const j=index+delta;if(j<0||j>=items.length)return result;[result[index],result[j]]=[result[j],result[index]];return result;}
 function NoticeBox({notice}:{notice:Notice|null}){return notice?<p className={`message ${notice.error?"":"success"}`} role={notice.error?"alert":"status"}>{notice.text}</p>:null;}
 
@@ -72,8 +73,8 @@ function validateDraft(d:Draft){
   }
   return "";
 }
-function payload(d:Draft){return {title:d.title,description:d.description,duration_minutes:Number(d.duration_minutes),sections:d.sections.map(s=>({subject_id:s.subject_id,questions:s.questions.map(q=>({...q,positive_marks:q.positive_marks,negative_marks:q.negative_marks}))}))};}
-function ExamEditor({initial,subjects,back}:{initial:Detail|null;subjects:Subject[];back:()=>void}){
+function payload(d:Draft){return {title:d.title,description:d.description,duration_minutes:Number(d.duration_minutes),exam_type_code:d.exam_type_code,sections:d.sections.map(s=>({subject_id:s.subject_id,questions:s.questions.map(q=>({...q,positive_marks:q.positive_marks,negative_marks:q.negative_marks}))}))};}
+function ExamEditor({initial,subjects,types,back}:{initial:Detail|null;subjects:Subject[];types:ExamTypeOption[];back:()=>void}){
   const [record,setRecord]=useState<Detail|null>(initial);
   const [draft,setDraft]=useState<Draft>(initial?toDraft(initial):blankExam());
   const [sectionIndex,setSectionIndex]=useState(0);
@@ -128,6 +129,8 @@ function ExamEditor({initial,subjects,back}:{initial:Detail|null;subjects:Subjec
         <div><label htmlFor="exam-title">Exam title</label><input id="exam-title" value={draft.title} onChange={e=>update({title:e.target.value})} maxLength={200} placeholder="e.g. Gujarat Civil Services Mock 01" disabled={disabled}/></div>
         <div><label htmlFor="exam-duration">Duration (minutes)</label><input id="exam-duration" type="number" min="1" max="1440" step="1" value={draft.duration_minutes} onChange={e=>update({duration_minutes:e.target.value})} disabled={disabled}/></div>
       </div>
+      <label htmlFor="exam-type">Exam type</label><select id="exam-type" value={draft.exam_type_code} onChange={e=>update({exam_type_code:e.target.value})} disabled={disabled}>{types.map(t=><option key={t.code} value={t.code}>{t.name}{t.allows_retakes?" · Retakes allowed":""}</option>)}</select>
+      {types.find(t=>t.code===draft.exam_type_code)?.requires_access&&<p className="sub">Paid access is locked until a purchase/access-grant mechanism is implemented.</p>}
       <label htmlFor="exam-description">Description (optional)</label><textarea id="exam-description" value={draft.description} onChange={e=>update({description:e.target.value})} rows={2} maxLength={3000} disabled={disabled}/>
       <div className="staff-totals"><div><strong>{draft.sections.length}</strong><span>Sections</span></div><div><strong>{count}</strong><span>Questions</span></div><div><strong>{Number(maximum.toFixed(2))}</strong><span>Total marks</span></div></div>
     </section>
@@ -162,24 +165,25 @@ function ExamEditor({initial,subjects,back}:{initial:Detail|null;subjects:Subjec
 function ExamDashboard({active}:{active:boolean}){
   const [exams,setExams]=useState<Summary[]>([]);
   const [subjects,setSubjects]=useState<Subject[]>([]);
+  const [types,setTypes]=useState<ExamTypeOption[]>([]);
   const [loading,setLoading]=useState(true);
   const [opening,setOpening]=useState(false);
   const [notice,setNotice]=useState<Notice|null>(null);
   const [editor,setEditor]=useState<{initial:Detail|null}|null>(null);
   const [query,setQuery]=useState("");
   const [status,setStatus]=useState("all");
-  const load=useCallback(async()=>{setLoading(true);setNotice(null);try{const [e,s]=await Promise.all([api<Summary[]>("/staff/exams"),api<Subject[]>("/staff/subjects")]);setExams(e);setSubjects(s);}catch(e){setNotice({text:message(e),error:true});}finally{setLoading(false);}},[]);
+  const load=useCallback(async()=>{setLoading(true);setNotice(null);try{const [e,s,t]=await Promise.all([api<Summary[]>("/staff/exams"),api<Subject[]>("/staff/subjects"),api<ExamTypeOption[]>("/staff/exam-types")]);setExams(e);setSubjects(s);setTypes(t);}catch(e){setNotice({text:message(e),error:true});}finally{setLoading(false);}},[]);
   useEffect(()=>{
     if(active){void api<Subject[]>("/staff/subjects").then(setSubjects).catch(e=>setNotice({text:message(e),error:true}));}
   },[active]);
   useEffect(()=>{void load();},[load]);
   async function open(id:number){setOpening(true);setNotice(null);try{setEditor({initial:await api<Detail>(`/staff/exams/${id}`)});}catch(e){setNotice({text:message(e),error:true});}finally{setOpening(false);}}
-  if(editor)return <ExamEditor initial={editor.initial} subjects={subjects} back={()=>{setEditor(null);void load();}}/>;
+  if(editor)return <ExamEditor initial={editor.initial} subjects={subjects} types={types} back={()=>{setEditor(null);void load();}}/>;
   const shown=exams.filter(e=>e.title.toLowerCase().includes(query.toLowerCase())&&(status==="all"||(status==="published"&&e.published)||(status==="draft"&&!e.published)));
   return <div><div className="staff-heading"><div><h1>Exams</h1><p className="sub">Create, edit and publish subject-based examinations.</p></div><button className="primary" disabled={loading||opening} onClick={()=>setEditor({initial:null})}>+ Create exam</button></div>
     <NoticeBox notice={notice}/><div className="staff-totals"><div><strong>{exams.length}</strong><span>Total exams</span></div><div><strong>{exams.filter(e=>!e.published).length}</strong><span>Drafts</span></div><div><strong>{exams.filter(e=>e.published).length}</strong><span>Published</span></div></div>
     <section className="section-card"><div className="staff-heading"><h2>Exam catalogue</h2><div className="staff-actions"><input aria-label="Search exams" className="staff-search" placeholder="Search exams" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Exam status" className="staff-search" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select><button className="secondary" disabled={loading||opening} onClick={load}>Refresh</button></div></div>
-      {loading?<p role="status">Loading exams…</p>:<div className="table-scroll"><table className="staff-table exam-catalogue"><thead><tr><th>Exam</th><th>Status</th><th>Duration</th><th>Questions</th><th>Marks</th><th>Attempts</th><th>Action</th></tr></thead><tbody>{shown.map(e=><tr key={e.id}><td><strong>{e.title}</strong><small>{e.section_count} sections</small></td><td><span className={`exam-pill ${e.published?"submitted":"in_progress"}`}>{e.published?"Published":"Draft"}</span></td><td>{e.duration_minutes} min</td><td>{e.question_count}</td><td>{e.maximum_marks}</td><td>{e.attempt_count}</td><td><button className="secondary" disabled={opening} onClick={()=>void open(e.id)}>{e.published?"View":"Edit"}</button></td></tr>)}</tbody></table>{!shown.length&&<p className="sub">No matching exams. Create a draft to get started.</p>}</div>}
+      {loading?<p role="status">Loading exams…</p>:<div className="table-scroll"><table className="staff-table exam-catalogue"><thead><tr><th>Exam</th><th>Type</th><th>Status</th><th>Duration</th><th>Questions</th><th>Marks</th><th>Attempts</th><th>Action</th></tr></thead><tbody>{shown.map(e=><tr key={e.id}><td><strong>{e.title}</strong><small>{e.section_count} sections</small></td><td>{e.exam_type_name}</td><td><span className={`exam-pill ${e.published?"submitted":"in_progress"}`}>{e.published?"Published":"Draft"}</span></td><td>{e.duration_minutes} min</td><td>{e.question_count}</td><td>{e.maximum_marks}</td><td>{e.attempt_count}</td><td><button className="secondary" disabled={opening} onClick={()=>void open(e.id)}>{e.published?"View":"Edit"}</button></td></tr>)}</tbody></table>{!shown.length&&<p className="sub">No matching exams. Create a draft to get started.</p>}</div>}
     </section></div>;
 }
 
