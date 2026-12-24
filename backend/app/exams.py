@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func, select
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
@@ -32,6 +32,15 @@ class Subject(Base):
     description: Mapped[str] = mapped_column(Text, default="")
 
 
+class ExamType(Base):
+    """Extensible exam policy catalog."""
+    __tablename__ = "exam_types"
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    allows_retakes: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    requires_access: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
 class Exam(Base):
     __tablename__ = "exams"
     __table_args__ = (CheckConstraint("duration_minutes > 0", name="exam_positive_duration"),)
@@ -40,6 +49,8 @@ class Exam(Base):
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     duration_minutes: Mapped[int] = mapped_column(Integer)
+    exam_type_code: Mapped[str] = mapped_column(ForeignKey("exam_types.code"), nullable=False, default="free", server_default="free")
+    exam_type: Mapped[ExamType] = relationship()
     published: Mapped[bool] = mapped_column(Boolean, default=False)
     revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
@@ -92,12 +103,16 @@ class QuestionOption(Base):
 class ExamAttempt(Base):
     __tablename__ = "exam_attempts"
     __table_args__ = (
-        UniqueConstraint("exam_id", "student_id", name="one_attempt_per_student_exam"),
+        UniqueConstraint("exam_id", "student_id", "attempt_number", name="unique_exam_attempt_number"),
+        Index("one_active_attempt_per_student_exam", "exam_id", "student_id", unique=True,
+              postgresql_where=text("status = 'in_progress'"),
+              sqlite_where=text("status = 'in_progress'")),
         CheckConstraint("status IN ('in_progress', 'submitted', 'expired')"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), index=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -229,10 +244,14 @@ def gujarati_ready(exam):
     return all(q.prompt_gu and all(o.label_gu for o in q.options) for q in questions(exam))
 
 
-def exam_summary(exam, attempt=None):
+def exam_summary(exam, attempt=None, attempt_count=0):
     qs = questions(exam)
     return {
         "id": exam.id, "title": exam.title, "description": exam.description,
+        "exam_type": exam.exam_type_code, "exam_type_name": exam.exam_type.name,
+        "allows_retakes": exam.exam_type.allows_retakes,
+        "requires_access": exam.exam_type.requires_access,
+        "attempt_count": attempt_count,
         "duration_minutes": exam.duration_minutes, "question_count": len(qs),
         "maximum_marks": float(sum(q.positive_marks for q in qs)),
         "sections": [{"id": s.id, "title": s.title, "question_count": len(s.questions)} for s in exam.sections],
@@ -267,6 +286,9 @@ def attempt_state(attempt, db):
         sections.append({"id": section.id, "title": section.title, "questions": rows})
     payload = {
         "id": attempt.id, "exam_id": attempt.exam_id, "title": attempt.exam.title,
+        "attempt_number": attempt.attempt_number,
+        "exam_type": attempt.exam.exam_type_code,
+        "allows_retakes": attempt.exam.exam_type.allows_retakes,
         "language": language,
         "status": attempt.status, "started_at": utc(attempt.started_at),
         "deadline_at": utc(attempt.deadline_at), "server_now": now_utc(),
