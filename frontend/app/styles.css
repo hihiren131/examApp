@@ -150,3 +150,15 @@ select:focus{outline:2px solid #4d67e84d}
 .exam-palette .submit-exam{width:100%;margin-top:20px!important;min-height:46px}
 @media(max-width:1050px){.exam-layout:not(.palette-hidden){grid-template-columns:1fr}.exam-palette .question-grid{grid-template-columns:repeat(7,minmax(0,1fr))}}
 @media(max-width:480px){.exam-palette .question-grid{grid-template-columns:repeat(auto-fit,minmax(38px,1fr));gap:9px 7px}.exam-legend .legend-item{font-size:11px}.exam-palette .question-grid button{font-size:15px}}
+
+/* Exam access types, free retakes and past attempt list. */
+.exam-card-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.exam-type-tag{display:inline-flex;align-items:center;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:750;line-height:1.3;border:1px solid #b8dbcd;background:#ecf8f0;color:#17633b}
+.exam-type-tag.paid{background:#fff4e5;border-color:#efd1a3;color:#915711}
+.exam-card-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.exam-card-actions button{min-height:38px}
+.exam-history{margin-top:15px;padding:12px;border:1px solid #e0e7f2;background:#f8fafc;border-radius:10px}
+.exam-history h3{font-size:14px;margin:0 0 9px}
+.exam-history-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #e4e9f1;font-size:13px}
+.exam-history-row .secondary{flex:none}
+@media(max-width:540px){.exam-history-row{flex-wrap:wrap}.exam-card-actions button{flex:1 1 auto}}
