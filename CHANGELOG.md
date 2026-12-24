@@ -4,6 +4,8 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Redesigned the student question navigator to show all questions in the current section using green (answered), red (visited unanswered), purple (review), purple with green badge (answered and review), and gray (unvisited). Added live status counts, a blue section bar, a responsive seven-column grid, and an active-question indicator. Exam submission remains exam-wide.
+
 - Added student language choice at exam instructions, stored per attempt, with localized question/option/solution API responses.
 - Added staff Gujarati translation fields for questions, options and explanations and migration 0003; original practice exam translations backfilled without resetting attempts.
 - English remains the default for existing attempts and untranslated exams. Runtime deployment and full test suite still require verification.
