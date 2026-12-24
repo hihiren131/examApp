@@ -87,12 +87,17 @@ DEMO_TRANSLATIONS = [
 ]
 
 def upgrade():
-    op.add_column("exam_questions", sa.Column("prompt_gu", sa.Text(), nullable=True))
-    op.add_column("exam_questions", sa.Column("explanation_gu", sa.Text(), nullable=True))
-    op.add_column("exam_question_options", sa.Column("label_gu", sa.Text(), nullable=True))
-    op.add_column("exam_attempts", sa.Column("language", sa.String(2), nullable=False, server_default="en"))
-
     bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    for table, column in (
+        ("exam_questions", sa.Column("prompt_gu", sa.Text(), nullable=True)),
+        ("exam_questions", sa.Column("explanation_gu", sa.Text(), nullable=True)),
+        ("exam_question_options", sa.Column("label_gu", sa.Text(), nullable=True)),
+        ("exam_attempts", sa.Column("language", sa.String(2), nullable=False, server_default="en")),
+    ):
+        existing = {item["name"] for item in inspector.get_columns(table)}
+        if column.name not in existing:
+            op.add_column(table, column)
     # Select only the known seeded practice exam, preserving all other exams.
     rows = bind.execute(sa.text("""
         SELECT q.id, s.position AS section_position, q.position AS question_position,
