@@ -77,7 +77,7 @@ class LoginRequest(BaseModel):
     # Backward compatible with API callers that previously sent email.
     identifier: str = Field(min_length=1, max_length=320, validation_alias=AliasChoices("identifier", "username", "email"))
     password: str = Field(min_length=1, max_length=128)
-    role: Role
+    role: Role | None = None  # Optional legacy client hint; never grants privileges.
 
 
 class UserOut(BaseModel):
@@ -231,8 +231,8 @@ def login(data: LoginRequest, response: Response, db: Session = Depends(get_db))
     db.rollback()
     with hash_slots:
         valid_password = password_hash.verify(data.password, stored_hash)
-    if not result or not valid_password or result.role != data.role:
-        raise HTTPException(401, "Incorrect username, email, password or role.")
+    if not result or not valid_password or (data.role is not None and result.role != data.role):
+        raise HTTPException(401, "Incorrect username, email or password.")
     set_session_cookie(response, result.id)
     return result
 
