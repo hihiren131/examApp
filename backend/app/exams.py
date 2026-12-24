@@ -359,7 +359,7 @@ def start_exam(exam_id: int, data: StartRequest, student: User = Depends(require
         if previous.status == "in_progress":
             return attempt_state(previous, db)
     if exam.exam_type.requires_access:
-        raise HTTPException(403, "This paid exam is locked. Purchases and access grants are not available yet.")
+        raise HTTPException(403, "This exam requires access. Purchases and access grants are not available yet.")
     if previous and not exam.exam_type.allows_retakes:
         raise HTTPException(409, "This exam allows only one attempt.")
     qs = questions(exam)
