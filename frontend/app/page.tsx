@@ -80,7 +80,6 @@ function AdminDashboard({ user }: { user: User }) {
 }
 
 export default function Home() {
-  const [role, setRole] = useState<Role>("student");
   const [user, setUser] = useState<User | null>(null);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -95,7 +94,7 @@ export default function Home() {
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setMessage(""); setBusy(true);
     try {
-      setUser(await api<User>("/auth/login", { method: "POST", body: JSON.stringify({ identifier, password, role }) }));
+      setUser(await api<User>("/auth/login", { method: "POST", body: JSON.stringify({ identifier, password }) }));
       setPassword("");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to sign in."); }
     finally { setBusy(false); }
@@ -122,16 +121,13 @@ export default function Home() {
       </div> :
       <div className="content">
         <h1>Sign in</h1>
-        <p className="sub">Choose your account type to continue.</p>
-        <div className="roles" aria-label="Account type">{roles.map(r =>
-          <button type="button" className={role === r ? "role selected" : "role"} key={r} aria-pressed={role === r} disabled={busy} onClick={() => {setRole(r); setPassword(""); setMessage("");}}>{labels[r]}</button>
-        )}</div>
+        <p className="sub">Enter your username or email and password to continue.</p>
         <form onSubmit={login}>
           <label htmlFor="identifier">Username or email</label>
           <input id="identifier" type="text" autoComplete="username" placeholder="Username or email" value={identifier} onChange={e => setIdentifier(e.target.value)} maxLength={320} required disabled={busy}/>
           <label htmlFor="password">Password</label>
           <input id="password" type="password" autoComplete="current-password" placeholder="Enter your password" value={password} onChange={e => setPassword(e.target.value)} minLength={1} maxLength={128} required disabled={busy}/>
-          <button className="primary" disabled={busy}>{busy ? "Signing in…" : `Sign in as ${labels[role]}`}</button>
+          <button className="primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
         </form>
         {message && <p className="message" role="alert">{message}</p>}
         <p className="switch">Need an account? Contact your administrator.</p>
