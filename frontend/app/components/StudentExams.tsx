@@ -27,12 +27,10 @@ type Attempt = {
 };
 type PaletteStatus = "unseen" | "skipped" | "answered" | "review" | "answered-review";
 const paletteLabels: Record<PaletteStatus, string> = {
-  unseen: "Not visited", skipped: "Not answered", answered: "Answered",
-  review: "Review · blank", "answered-review": "Answered & review",
+  unseen: "Not Visited", skipped: "Not Answered", answered: "Answered",
+  review: "Marked for Review", "answered-review": "Attempted and Marked for Review",
 };
-const paletteSymbols: Record<PaletteStatus, string> = {
-  unseen: "○", skipped: "–", answered: "✓", review: "★", "answered-review": "✓★",
-};
+const paletteOrder: PaletteStatus[] = ["answered", "skipped", "unseen", "review", "answered-review"];
 function questionStatus(q: Question): PaletteStatus {
   if (q.marked_for_review) return q.selected_option_ids.length ? "answered-review" : "review";
   if (q.selected_option_ids.length) return "answered";
@@ -46,8 +44,14 @@ function clock(seconds: number) {
 function errorText(error: unknown) { return error instanceof Error ? error.message : "Unable to connect. Please retry."; }
 
 function Legend({ questions }: {questions?: Question[]}) {
-  return <div className="exam-legend">{(Object.keys(paletteLabels) as PaletteStatus[]).map(status =>
-    <div key={status}><span className={`palette-key ${status}`}>{questions ? questions.filter(q => questionStatus(q) === status).length : paletteSymbols[status]}</span><span>{paletteLabels[status]}</span></div>)}</div>;
+  return <div className="exam-legend" aria-label="Question status legend">{paletteOrder.map(status =>
+    <div key={status} className={`legend-item ${status === "answered-review" ? "legend-wide" : ""}`}>
+      <span className={`palette-key ${status}`} aria-hidden="true">
+        {questions ? questions.filter(q => questionStatus(q) === status).length : "1"}
+        {status === "answered-review" && <sup className="review-dot">✓</sup>}
+      </span>
+      <span>{paletteLabels[status]}{status === "answered-review" && " (Will be considered for evaluation)"}</span>
+    </div>)}</div>;
 }
 function Rules({ exam, step }: {exam: Pick<Exam, "duration_minutes" | "question_count" | "maximum_marks">; step: number}) {
   return step === 1 ? <>
@@ -222,8 +226,29 @@ export default function StudentExams() {
           <div className="exam-save-status" role="status">{busy?"Saving…":remaining===0?"Time limit reached":q.selected_option_ids.length?"Answer saved":"No answer saved"}{q.marked_for_review?" · Marked for review":""}</div>
           <div className="exam-actions"><button className="secondary" disabled={disabled} onClick={()=>void navigateMark()}>Flag &amp; next</button><button className="secondary" disabled={disabled||(!q.selected_option_ids.length)} onClick={()=>void update(q.id,{selected_option_ids:[]})}>Clear answer</button>{q.marked_for_review&&<button className="exam-link" disabled={disabled} onClick={()=>void update(q.id,{marked_for_review:false})}>Remove flag</button>}<span className="exam-spacer"/><button className="secondary" disabled={disabled||index===0} onClick={()=>void update(all[index-1].id)}>Previous</button><button className="primary" disabled={disabled||!next} onClick={()=>next&&void update(next.id)}>Save &amp; next</button></div>
         </section>
-        {showPalette&&<aside className="exam-surface exam-palette"><div className="exam-heading"><h2>Question navigator</h2><button className="exam-link" onClick={()=>setShowPalette(false)}>Hide</button></div><Legend questions={all}/><h3>{section.title}</h3><div className="question-grid">{section.questions.map(x=><button key={x.id} className={`palette-key ${questionStatus(x)} ${x.id===q.id?"current":""}`} disabled={disabled} aria-label={`Question ${all.indexOf(x)+1}: ${paletteLabels[questionStatus(x)]}`} aria-current={x.id===q.id?"step":undefined} onClick={()=>void update(x.id)}>{all.indexOf(x)+1}{x.marked_for_review&&<sup>★</sup>}</button>)}</div>
-        <button className="primary submit-exam" disabled={disabled} onClick={()=>setConfirm(true)}>Submit exam</button><p className="exam-muted">You can revisit any section until submission.</p></aside>}
+        {showPalette&&<aside className="exam-surface exam-palette" aria-label="Question navigator">
+        <div className="exam-heading"><h2>Question navigator</h2><button className="exam-link" onClick={()=>setShowPalette(false)}>Hide</button></div>
+        <Legend questions={all}/>
+        <h3 className="palette-section-title">{section.title}</h3>
+        <div className="question-grid" aria-label={`${section.title} questions`}>
+          {section.questions.map(x=>{
+            const status=questionStatus(x);
+            const questionNumber=all.indexOf(x)+1;
+            return <button key={x.id}
+              type="button"
+              className={`palette-key ${status} ${x.id===q.id?"current":""}`}
+              disabled={disabled}
+              aria-label={`Question ${questionNumber}: ${paletteLabels[status]}`}
+              aria-current={x.id===q.id?"step":undefined}
+              onClick={()=>void update(x.id)}>
+              {questionNumber}
+              {status==="answered-review"&&<sup className="review-dot" aria-hidden="true">✓</sup>}
+            </button>;
+          })}
+        </div>
+        <button className="primary submit-exam" disabled={disabled} onClick={()=>setConfirm(true)}>Submit exam</button>
+        <p className="exam-muted">This submits the entire exam. You can revisit any section before submission.</p>
+      </aside>}
       </div>
       {!showPalette&&<div className="exam-actions"><button className="secondary" onClick={()=>setShowPalette(true)}>Show question navigator</button><button className="primary" disabled={disabled} onClick={()=>setConfirm(true)}>Submit exam</button></div>}
       {confirm&&<div className="exam-modal-backdrop"><section className="exam-modal" role="dialog" aria-modal="true" aria-labelledby="submit-heading"><h2 id="submit-heading">Submit your exam?</h2><p>You answered {count} of {all.length} questions. {all.length-count} remain unanswered. Submission is final.</p><div className="exam-actions"><button className="secondary" onClick={()=>setConfirm(false)} disabled={busy}>Keep working</button><button className="primary" disabled={busy||remaining===0} onClick={submit}>{busy?"Submitting…":"Submit now"}</button></div>{message&&<p className="message" role="alert">{message}</p>}</section></div>}
