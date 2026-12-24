@@ -17,14 +17,16 @@ type Exam = {
   id: number; title: string; description: string; duration_minutes: number; question_count: number;
   maximum_marks: number; sections: { id: number; title: string; question_count: number }[];
   status: Status; attempt_id: number | null; available_languages: Language[]; language: Language | null;
+  exam_type: string; exam_type_name: string; allows_retakes: boolean; requires_access: boolean; attempt_count: number;
 };
 type Attempt = {
-  id: number; exam_id: number; title: string; language: Language; status: Exclude<Status, "available">;
+  id: number; exam_id: number; title: string; language: Language; attempt_number: number; exam_type: string; allows_retakes: boolean; status: Exclude<Status, "available">;
   started_at: string; deadline_at: string; server_now: string; submitted_at: string | null;
   current_question_id: number; maximum_marks: number; sections: Section[];
   score?: number; correct?: number; incorrect?: number; unattempted?: number;
   accuracy?: number; rank?: number; participants?: number; percentile?: number;
 };
+type AttemptSummary = {id:number;attempt_number:number;status:Exclude<Status,"available">;score:number|null;started_at:string;submitted_at:string|null;language:Language};
 type PaletteStatus = "unseen" | "skipped" | "answered" | "review" | "answered-review";
 const paletteLabels: Record<PaletteStatus, string> = {
   unseen: "Not Visited", skipped: "Not Answered", answered: "Answered",
@@ -72,7 +74,7 @@ function Rules({ exam, step }: {exam: Pick<Exam, "duration_minutes" | "question_
   </>;
 }
 
-function Result({ attempt, back }: { attempt: Attempt; back: () => void }) {
+function Result({ attempt, back, retake }: { attempt: Attempt; back: () => void; retake?: () => void }) {
   const all = attempt.sections.flatMap(s => s.questions);
   const [tab, setTab] = useState("Overview");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -92,7 +94,8 @@ function Result({ attempt, back }: { attempt: Attempt; back: () => void }) {
   ];
   return <div className="exam-result">
     <button className="exam-link" onClick={back}>← My exams</button>
-    <div className="exam-heading"><div><h1>Exam results</h1><p className="sub">{attempt.title}</p></div><span className="exam-pill">{attempt.status === "expired" ? "Auto-submitted" : "Submitted"}</span></div>
+    <div className="exam-heading"><div><h1>Exam results</h1><p className="sub">{attempt.title} · Attempt #{attempt.attempt_number}</p></div>{retake&&<button className="primary" onClick={retake}>Retake free exam</button>}
+    <span className="exam-pill">{attempt.status === "expired" ? "Auto-submitted" : "Submitted"}</span></div>
     <nav className="exam-tabs" aria-label="Result filters">{tabs.map(t => <button key={t} className={tab === t ? "active" : ""} aria-pressed={tab === t} onClick={() => changeTab(t)}>{t}</button>)}</nav>
     {tab === "Overview" ? <>
       <div className="result-stats">{stats.map(([label,value,style]) => <div className={`result-stat ${style}`} key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
@@ -131,6 +134,7 @@ export default function StudentExams() {
   const [showRules,setShowRules]=useState(false);
   const [showPalette,setShowPalette]=useState(true);
   const [fontSize,setFontSize]=useState(18);
+  const [history,setHistory]=useState<{examId:number;items:AttemptSummary[]}|null>(null);
 
   const receive=useCallback((value:Attempt)=>{
     // Estimate remaining time from server timestamps using a monotonic clock,
@@ -171,6 +175,13 @@ export default function StudentExams() {
     return()=>{stopped=true;clearInterval(interval);clearInterval(heartbeat);document.removeEventListener("visibilitychange",visible);};
   },[activeId,receive]);
 
+  function prepareRetake(exam:Exam){
+    setChosen(exam);setAttempt(null);setStep(1);setAgreed(false);setLanguage("en");setMessage("");
+  }
+  async function toggleHistory(exam:Exam){
+    if(history?.examId===exam.id){setHistory(null);return;}
+    try{setHistory({examId:exam.id,items:await api<AttemptSummary[]>(`/student/exams/${exam.id}/attempts`)});}catch(e){setMessage(errorText(e));}
+  }
   async function openExam(exam:Exam){
     setMessage("");setChosen(exam);setStep(1);setAgreed(false);setLanguage("en");
     if(exam.attempt_id!==null)await action(()=>api<Attempt>(`/student/attempts/${exam.attempt_id}`));
@@ -183,7 +194,7 @@ export default function StudentExams() {
   }
   function submit(){if(attempt)void action(()=>api<Attempt>(`/student/attempts/${attempt.id}/submit`,{method:"POST"}));}
 
-  if(attempt&&attempt.status!=="in_progress")return <Result attempt={attempt} back={back}/>;
+  if(attempt&&attempt.status!=="in_progress")return <Result attempt={attempt} back={back} retake={chosen?.allows_retakes?()=>prepareRetake(chosen):undefined}/>;
   if(attempt){
     const all=attempt.sections.flatMap(s=>s.questions);
     const q=all.find(x=>x.id===attempt.current_question_id)||all[0];
@@ -255,12 +266,24 @@ export default function StudentExams() {
     </div>;
   }
 
-  if(chosen&&chosen.status==="available")return <div><button className="exam-link" onClick={back} disabled={busy}>← My exams</button><div className="exam-heading"><div><h1>{chosen.title}</h1><p className="sub">Instructions · Step {step} of 2</p></div></div>
+  if(chosen&&(chosen.status==="available"||chosen.allows_retakes&&attempt===null))return <div><button className="exam-link" onClick={back} disabled={busy}>← My exams</button><div className="exam-heading"><div><h1>{chosen.title}</h1><p className="sub">{chosen.exam_type_name} · {chosen.attempt_count?"Retake · ":""}Instructions · Step {step} of 2</p></div></div>
     <section className="exam-surface"><Rules exam={chosen} step={step}/>{step===2&&<div className="exam-language-choice"><label htmlFor="exam-language"><strong>Question language / પ્રશ્નોની ભાષા</strong></label><select id="exam-language" value={language} disabled={busy} onChange={e=>setLanguage(e.target.value as Language)}><option value="en">English</option>{chosen.available_languages.includes("gu")&&<option value="gu">ગુજરાતી (Gujarati)</option>}</select><p className="exam-muted">Your choice applies to questions and answers for this attempt and cannot be changed after starting.</p>{!chosen.available_languages.includes("gu")&&<p className="exam-muted">Gujarati questions are not yet available for this exam.</p>}</div>}{step===2&&<label className="exam-agree"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>I have read the instructions and understand the time limit and marking rules.</label>}
     {message&&<p className="message" role="alert">{message}</p>}
     <div className="exam-actions"><button className="secondary" disabled={busy} onClick={()=>step===1?back():setStep(1)}>Back</button><span className="exam-spacer"/>{step===1?<button className="primary" onClick={()=>setStep(2)}>Continue</button>:<button className="primary" disabled={!agreed||busy} onClick={start}>{busy?"Starting…":"Start exam"}</button>}</div></section></div>;
-  return <div><div className="exam-heading"><div><h1>My exams</h1><p className="sub">Select a test to begin, resume an attempt or review your result.</p></div><button className="secondary" disabled={loading||busy} onClick={loadExams}>Refresh</button></div>
+  return <div><div className="exam-heading"><div><h1>My exams</h1><p className="sub">Free exams can be retaken. Paid exams require access, which is not yet available.</p></div><button className="secondary" disabled={loading||busy} onClick={loadExams}>Refresh</button></div>
     {message&&<p className="message" role="alert">{message}</p>}
-    {loading?<p role="status">Loading exams…</p>:exams.length===0?<section className="exam-surface"><p>No published exams are available yet.</p></section>:<div className="exam-cards">{exams.map(exam=><article className="exam-surface exam-list-card" key={exam.id}><span className={`exam-pill ${exam.status}`}>{exam.status==="available"?"Available":exam.status==="in_progress"?"In progress":"Completed"}</span><h2>{exam.title}</h2><p className="sub">{exam.description}</p><div className="exam-facts"><div><strong>{exam.duration_minutes} min</strong><span>Duration</span></div><div><strong>{exam.question_count}</strong><span>Questions</span></div><div><strong>{number(exam.maximum_marks)}</strong><span>Marks</span></div></div><p className="exam-muted">{exam.sections.map(s=>s.title).join(" · ")}</p><button className="primary" disabled={busy} onClick={()=>void openExam(exam)}>{exam.status==="available"?"View instructions":exam.status==="in_progress"?"Resume exam":"View result"}</button></article>)}</div>}
-  </div>;
+    {loading?<p role="status">Loading exams…</p>:exams.length===0?<section className="exam-surface"><p>No published exams are available yet.</p></section>:<div className="exam-cards">{exams.map(exam=><article className="exam-surface exam-list-card" key={exam.id}>
+      <div className="exam-card-status"><span className={`exam-pill ${exam.status}`}>{exam.status==="available"?"Available":exam.status==="in_progress"?"In progress":"Completed"}</span><span className={`exam-type-tag ${exam.requires_access?"paid":"free"}`}>{exam.exam_type_name}</span></div>
+      <h2>{exam.title}</h2><p className="sub">{exam.description}</p>
+      <div className="exam-facts"><div><strong>{exam.duration_minutes} min</strong><span>Duration</span></div><div><strong>{exam.question_count}</strong><span>Questions</span></div><div><strong>{number(exam.maximum_marks)}</strong><span>Marks</span></div></div>
+      <p className="exam-muted">{exam.sections.map(s=>s.title).join(" · ")}{exam.attempt_count>0?` · ${exam.attempt_count} attempt(s)`:""}</p>
+      <div className="exam-card-actions">
+        {exam.requires_access?<button className="secondary" disabled>Paid · Coming soon</button>:exam.status==="available"?<button className="primary" disabled={busy} onClick={()=>void openExam(exam)}>View instructions</button>:exam.status==="in_progress"?<button className="primary" disabled={busy} onClick={()=>void openExam(exam)}>Resume exam</button>:<>
+          <button className="secondary" disabled={busy} onClick={()=>void openExam(exam)}>Last result</button>
+          {exam.allows_retakes&&<button className="primary" disabled={busy} onClick={()=>prepareRetake(exam)}>Retake free exam</button>}
+        </>}
+        {exam.attempt_count>0&&<button className="exam-link" disabled={busy} onClick={()=>void toggleHistory(exam)}>{history?.examId===exam.id?"Hide history":"Attempt history"}</button>}
+      </div>
+      {history?.examId===exam.id&&<div className="exam-history"><h3>Previous attempts</h3>{history.items.map(item=><div key={item.id} className="exam-history-row"><span>#{item.attempt_number} · {item.status} · {item.language==="gu"?"ગુજરાતી":"English"} {item.score!==null?`· ${number(item.score)} marks`:""}</span><button className="secondary" disabled={busy} onClick={()=>void action(()=>api<Attempt>(`/student/attempts/${item.id}`))}>{item.status==="in_progress"?"Resume":"View result"}</button></div>)}</div>}
+    </article>)}</div>}</div>;
 }
