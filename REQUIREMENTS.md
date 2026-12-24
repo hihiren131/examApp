@@ -35,14 +35,14 @@ Staff can add, search and edit subjects, including description; names must be un
 
 1. Staff create a draft with title, optional description and duration in minutes.
 2. Each exam has ordered sections, each referencing a subject; each question inherits that subject. Staff may add/remove/reorder sections and questions.
-3. Each question has a prompt, single-select or multi-select MCQ type, 2–20 distinct options, correct option(s), positive marks, nonnegative wrong-answer deduction (two decimal places) and optional solution/explanation.
+3. Each question has an English prompt and may additionally have a Gujarati prompt, Gujarati option labels and Gujarati explanation. A Gujarati question is usable only when its prompt and every option are translated. Each question has a prompt, single-select or multi-select MCQ type, 2–20 distinct options, correct option(s), positive marks, nonnegative wrong-answer deduction (two decimal places) and optional solution/explanation.
 4. Single-select requires exactly one correct option; multi-select supports multiple selections. No typed/free-text answers in this MVP. Total questions and maximum marks are calculated from the question structure. Limits: up to 500 questions and 100 sections.
 5. Staff can save incomplete drafts; publication validates complete questions and nonempty sections. Published exams are visible to students and read-only. An unused published exam can return to draft; after any attempt, duplicate to edit a new exam version. Duplication never copies responses or scores. Concurrent edits must use the latest revision.
 
 ## Student exam workflow
 
 - Sign in, view published exams and attempt status (available, in progress, finalized).
-- Review two instruction screens and explicitly agree before starting. Start stores a server UTC deadline; a second start resumes the existing attempt.
+- Review two instruction screens, choose English or Gujarati question language (when complete Gujarati translations are available), and explicitly agree before starting. The choice is saved on the attempt and cannot change on resume; older attempts default to English. Start stores a server UTC deadline; a second start resumes the existing attempt.
 - Display exam title, section navigation, question number/type, positive and negative marks, and persistent countdown. Support single- or multi-select controls.
 - Navigate previous/next or question palette; save answers, clear response, mark/unmark review; visually distinguish not visited, unanswered, answered, review only, and answered for review. Answered marked-for-review questions are graded.
 - Save selections immediately on the server. Refresh/reconnect/sign-out cannot reset the deadline or create a second attempt. One attempt per exam; sections may be revisited freely.
