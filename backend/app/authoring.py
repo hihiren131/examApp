@@ -198,7 +198,7 @@ def apply_content(db, exam, data):
     exam.sections = [
         ExamSection(position=i+1, subject_id=section.subject_id, title=subjects[section.subject_id].name, questions=[
             Question(position=j+1, kind=q.kind, prompt=q.prompt, prompt_gu=q.prompt_gu, positive_marks=q.positive_marks,
-                     negative_marks=q.negative_marks, explanation=q.explanation, explanation_gu=q.explanation_gu, explanation_gu=q.explanation_gu, options=[
+                     negative_marks=q.negative_marks, explanation=q.explanation, explanation_gu=q.explanation_gu, options=[
                          QuestionOption(position=k+1, label=o.label, label_gu=o.label_gu, is_correct=o.is_correct)
                          for k, o in enumerate(q.options)])
             for j, q in enumerate(section.questions)])
@@ -277,7 +277,7 @@ def duplicate_exam(exam_id: int, user: User = Depends(require_staff), db: Sessio
                        duration_minutes=source.duration_minutes, sections=[
         SectionInput(subject_id=s.subject_id, questions=[
             QuestionInput(prompt=q.prompt, prompt_gu=q.prompt_gu, kind=q.kind, positive_marks=q.positive_marks,
-                          negative_marks=q.negative_marks, explanation=q.explanation,
+                          negative_marks=q.negative_marks, explanation=q.explanation, explanation_gu=q.explanation_gu,
                           options=[OptionInput(label=o.label, label_gu=o.label_gu, is_correct=o.is_correct) for o in q.options])
             for q in s.questions]) for s in source.sections])
     exam = Exam(code="exam-" + uuid4().hex, published=False, revision=1, created_by_id=user.id)
