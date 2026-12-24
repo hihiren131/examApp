@@ -116,3 +116,11 @@ select:focus{outline:2px solid #4d67e84d}
 .staff-panel .danger{color:#a43737}
 .staff-panel .table-scroll{max-width:100%}
 @media(max-width:850px){.staff-panel{padding:20px 15px}.staff-subject-layout,.staff-builder{grid-template-columns:1fr}.staff-fields,.staff-fields.three{grid-template-columns:1fr}.staff-sidebar{position:static}.staff-bottom{flex-wrap:wrap}.staff-bottom .staff-actions{flex:1;justify-content:flex-end}.staff-panel .staff-search{max-width:100%;width:100%!important}.staff-option{gap:6px;padding:7px}.staff-option>input:not([type=radio]):not([type=checkbox]){font-size:13px}.staff-heading{gap:9px}}
+
+/* Bilingual exam content and authoring */
+.exam-language-choice{margin:18px 0;padding:16px;border:1px solid #d8e0f0;background:#f8faff;border-radius:10px;display:flex;flex-direction:column;gap:9px}
+.exam-language-choice label{font-size:14px;color:#243553}
+.exam-language-choice select{width:100%;max-width:300px;height:42px;padding:8px 12px;border:1px solid #bdc9df;border-radius:8px;background:white;color:#1e2e48;font-size:16px}
+.exam-language-choice .exam-muted{margin:0}
+.staff-option>input[aria-label*="Gujarati"]{font-family:inherit;min-width:0}
+@media(max-width:650px){.staff-option{flex-wrap:wrap}.staff-option>input[aria-label*="Gujarati"]{flex-basis:100%;margin-left:28px!important}}
