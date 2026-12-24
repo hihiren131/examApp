@@ -411,3 +411,14 @@ and capacity caveats. These are starting values, not a 100-user guarantee.
 ### English and Gujarati question language
 
 On the second student instruction screen, select **English** or **ગુજરાતી** (when every question and answer option has a Gujarati translation) before starting. The selected language remains fixed throughout the attempt and results, including after reconnecting. Existing attempts default to English. Staff may enter Gujarati question text, option text and an optional Gujarati explanation alongside English content in the exam editor. A partially translated exam offers only English until all question and option translations are complete. The original `practice-01` demo exam has both languages in seed data, and Alembic migration `0003_exam_languages` backfills an existing copy. Back up the database before migrations. Run `cd backend && python -m alembic upgrade head` or let normal backend startup perform the migration. No database reset is required.
+
+
+### Free and paid exam types; retakes
+
+An exam has an `exam_type_code` referencing the `exam_types` database catalogue. Built-in types are `free` (repeat attempts allowed, no access requirement) and `paid` (one attempt, purchase/access required). Staff choose the type for drafts in the exam builder; existing exams migrate to Free. Future type codes can be added to the catalogue with policies rather than changing the exam schema. Published exams with attempts cannot have their type changed; duplicate to make a new version.
+
+After submitting or expiring a Free exam, students can select **Retake free exam** to begin a new timed attempt. A live attempt always resumes; each completed attempt remains available through **Attempt history** or `GET /student/exams/{exam_id}/attempts`. Previous results are never overwritten. Rankings currently compare all finalized attempts (not distinct students), including retakes.
+
+**Paid exams cannot be started yet:** purchasing and entitlement verification are deliberately not implemented. They are shown as locked. Add a server-side entitlement flow before allowing paid starts; do not grant access based solely on client UI flags. No subscription, checkout or payment credentials are stored.
+
+Alembic `0004_exam_types_and_retakes` removes the old one-attempt unique constraint, adds numbered attempts and a unique partial index for in-progress attempts, and creates the type catalogue. Take a database backup before deploying. Normal backend startup upgrades automatically, or run `cd backend && python -m alembic upgrade head` on an isolated database first.
