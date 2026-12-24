@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 
+type Language = "en" | "gu";
 type Status = "available" | "in_progress" | "submitted" | "expired";
 type Outcome = "correct" | "incorrect" | "unattempted";
 type Question = {
@@ -15,10 +16,10 @@ type Section = { id: number; title: string; questions: Question[] };
 type Exam = {
   id: number; title: string; description: string; duration_minutes: number; question_count: number;
   maximum_marks: number; sections: { id: number; title: string; question_count: number }[];
-  status: Status; attempt_id: number | null;
+  status: Status; attempt_id: number | null; available_languages: Language[]; language: Language | null;
 };
 type Attempt = {
-  id: number; exam_id: number; title: string; status: Exclude<Status, "available">;
+  id: number; exam_id: number; title: string; language: Language; status: Exclude<Status, "available">;
   started_at: string; deadline_at: string; server_now: string; submitted_at: string | null;
   current_question_id: number; maximum_marks: number; sections: Section[];
   score?: number; correct?: number; incorrect?: number; unattempted?: number;
@@ -115,6 +116,7 @@ export default function StudentExams() {
   const [chosen,setChosen]=useState<Exam|null>(null);
   const [step,setStep]=useState(1);
   const [agreed,setAgreed]=useState(false);
+  const [language,setLanguage]=useState<Language>("en");
   const [attempt,setAttempt]=useState<Attempt|null>(null);
   const [busy,setBusy]=useState(false);
   const lock=useRef(false);
@@ -166,11 +168,11 @@ export default function StudentExams() {
   },[activeId,receive]);
 
   async function openExam(exam:Exam){
-    setMessage("");setChosen(exam);setStep(1);setAgreed(false);
+    setMessage("");setChosen(exam);setStep(1);setAgreed(false);setLanguage("en");
     if(exam.attempt_id!==null)await action(()=>api<Attempt>(`/student/attempts/${exam.attempt_id}`));
   }
   function back(){setChosen(null);setAttempt(null);setConfirm(false);setShowRules(false);void loadExams();}
-  function start(){if(chosen&&agreed)void action(()=>api<Attempt>(`/student/exams/${chosen.id}/start`,{method:"POST",body:JSON.stringify({agreed:true})}));}
+  function start(){if(chosen&&agreed)void action(()=>api<Attempt>(`/student/exams/${chosen.id}/start`,{method:"POST",body:JSON.stringify({agreed:true,language})}));}
   function update(question_id:number, extra:{selected_option_ids?:number[];marked_for_review?:boolean}={}){
     if(!attempt||remaining===0||busy)return Promise.resolve();
     return action(()=>api<Attempt>(`/student/attempts/${attempt.id}/response`,{method:"POST",body:JSON.stringify({question_id,...extra})}));
@@ -196,7 +198,7 @@ export default function StudentExams() {
       });
     }
     return <div className="exam-workspace">
-      <div className="exam-top"><div><h1>{attempt.title}</h1><span className="exam-muted">{count} / {all.length} answered</span></div><div className="exam-timer-group"><button className="secondary" onClick={()=>setShowRules(v=>!v)}>{showRules?"Hide instructions":"Instructions"}</button><div className={`exam-timer ${remaining<=60?"urgent":""}`}><small>TIME REMAINING</small><strong>{clock(remaining)}</strong></div></div></div>
+      <div className="exam-top"><div><h1>{attempt.title}</h1><span className="exam-muted">{count} / {all.length} answered · {attempt.language==="gu"?"ગુજરાતી":"English"}</span></div><div className="exam-timer-group"><button className="secondary" onClick={()=>setShowRules(v=>!v)}>{showRules?"Hide instructions":"Instructions"}</button><div className={`exam-timer ${remaining<=60?"urgent":""}`}><small>TIME REMAINING</small><strong>{clock(remaining)}</strong></div></div></div>
       <div className="exam-progress" role="progressbar" aria-valuenow={count} aria-valuemin={0} aria-valuemax={all.length} aria-label="Questions answered"><span style={{width:`${100*count/all.length}%`}}/></div>
       {showRules&&<div className="exam-surface"><Rules exam={{duration_minutes:Math.round((Date.parse(attempt.deadline_at)-Date.parse(attempt.started_at))/60000),question_count:all.length,maximum_marks:attempt.maximum_marks}} step={1}/></div>}
       <nav className="exam-tabs" aria-label="Exam sections">{attempt.sections.map(s=><button key={s.id} disabled={disabled||!s.questions.length} className={s.id===section.id?"active":""} aria-pressed={s.id===section.id} onClick={()=>void update(s.questions[0].id)}>{s.title} <small>{s.questions.filter(x=>x.selected_option_ids.length).length}/{s.questions.length}</small></button>)}</nav>
@@ -229,7 +231,7 @@ export default function StudentExams() {
   }
 
   if(chosen&&chosen.status==="available")return <div><button className="exam-link" onClick={back} disabled={busy}>← My exams</button><div className="exam-heading"><div><h1>{chosen.title}</h1><p className="sub">Instructions · Step {step} of 2</p></div></div>
-    <section className="exam-surface"><Rules exam={chosen} step={step}/>{step===2&&<label className="exam-agree"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>I have read the instructions and understand the time limit and marking rules.</label>}
+    <section className="exam-surface"><Rules exam={chosen} step={step}/>{step===2&&<div className="exam-language-choice"><label htmlFor="exam-language"><strong>Question language / પ્રશ્નોની ભાષા</strong></label><select id="exam-language" value={language} disabled={busy} onChange={e=>setLanguage(e.target.value as Language)}><option value="en">English</option>{chosen.available_languages.includes("gu")&&<option value="gu">ગુજરાતી (Gujarati)</option>}</select><p className="exam-muted">Your choice applies to questions and answers for this attempt and cannot be changed after starting.</p>{!chosen.available_languages.includes("gu")&&<p className="exam-muted">Gujarati questions are not yet available for this exam.</p>}</div>}{step===2&&<label className="exam-agree"><input type="checkbox" checked={agreed} onChange={e=>setAgreed(e.target.checked)}/>I have read the instructions and understand the time limit and marking rules.</label>}
     {message&&<p className="message" role="alert">{message}</p>}
     <div className="exam-actions"><button className="secondary" disabled={busy} onClick={()=>step===1?back():setStep(1)}>Back</button><span className="exam-spacer"/>{step===1?<button className="primary" onClick={()=>setStep(2)}>Continue</button>:<button className="primary" disabled={!agreed||busy} onClick={start}>{busy?"Starting…":"Start exam"}</button>}</div></section></div>;
   return <div><div className="exam-heading"><div><h1>My exams</h1><p className="sub">Select a test to begin, resume an attempt or review your result.</p></div><button className="secondary" disabled={loading||busy} onClick={loadExams}>Refresh</button></div>
