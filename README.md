@@ -406,3 +406,8 @@ For a small test instance, the defaults are five PostgreSQL pool connections,
 no overflow, a 20-second pool timeout, at most 12 admitted API requests, two simultaneous Argon2 operations, and
 a two-second background expiry interval. See the deployment guide for tuning
 and capacity caveats. These are starting values, not a 100-user guarantee.
+
+
+### English and Gujarati question language
+
+On the second student instruction screen, select **English** or **ગુજરાતી** (when every question and answer option has a Gujarati translation) before starting. The selected language remains fixed throughout the attempt and results, including after reconnecting. Existing attempts default to English. Staff may enter Gujarati question text, option text and an optional Gujarati explanation alongside English content in the exam editor. A partially translated exam offers only English until all question and option translations are complete. The original `practice-01` demo exam has both languages in seed data, and Alembic migration `0003_exam_languages` backfills an existing copy. Back up the database before migrations. Run `cd backend && python -m alembic upgrade head` or let normal backend startup perform the migration. No database reset is required.
