@@ -4,7 +4,9 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
-- Keep this section updated as new changes are implemented and tested.
+- Added student language choice at exam instructions, stored per attempt, with localized question/option/solution API responses.
+- Added staff Gujarati translation fields for questions, options and explanations and migration 0003; original practice exam translations backfilled without resetting attempts.
+- English remains the default for existing attempts and untranslated exams. Runtime deployment and full test suite still require verification.
 
 ## 2026-12-24 — Project documentation
 
