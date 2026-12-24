@@ -49,7 +49,7 @@ class RoleAccessTests(unittest.TestCase):
                     self.assertEqual(admin.post("/auth/register", json=data).status_code, 404)
                     self.assertEqual(admin.post("/admin/users", json=data).status_code, 401)
                     self.assertEqual(admin.post("/auth/login", json={**data, "role": "student"}).status_code, 401)
-                    response = admin.post("/auth/login", json=data)
+                    response = admin.post("/auth/login", json={k:v for k,v in data.items() if k != "role"})
                     self.assertEqual(response.status_code, 200)
                     self.assertIn("HttpOnly", response.headers["set-cookie"])
                     self.assertEqual(response.json()["role"], "admin")
@@ -66,7 +66,7 @@ class RoleAccessTests(unittest.TestCase):
                         self.assertEqual(admin.get("/auth/me").json()["email"], data["email"])
                         self.assertEqual(admin.post("/admin/users", json=account).status_code, 409)
                         other = TestClient(app)
-                        self.assertEqual(other.post("/auth/login", json=account).status_code, 200)
+                        self.assertEqual(other.post("/auth/login", json={k:v for k,v in account.items() if k != "role"}).status_code, 200)
                         self.assertEqual(other.get("/auth/me").json()["role"], role)
                         if role != "admin":
                             self.assertEqual(other.get("/admin/users").status_code, 403)
