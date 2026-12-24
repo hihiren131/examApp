@@ -9,7 +9,6 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U appuser -d loginapp"]
       interval: 5s
@@ -22,10 +21,12 @@ services:
       DATABASE_URL: postgresql+psycopg://appuser:change-this-local-password@db:5432/loginapp
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       FRONTEND_ORIGIN: http://localhost:3000
       COOKIE_SECURE: "false"
       SEED_DEMO_EXAM: ${SEED_DEMO_EXAM:-true}
+      SEED_DEMO_USERS: ${SEED_DEMO_USERS:-false}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

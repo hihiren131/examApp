@@ -26,7 +26,7 @@ The student dashboard includes timed exams and results. Admins and teachers have
 2. Open the project directory in a terminal. Copy `.env.example` to `.env` (Windows PowerShell: `Copy-Item .env.example .env`; macOS/Linux: `cp .env.example .env`).
 3. Set `ADMIN_EMAIL` and your own `ADMIN_PASSWORD` (8–128 characters) in `.env`. Set `JWT_SECRET` to a long, random string (at least 32 characters). For example, generate one with Python: `python -c "import secrets; print(secrets.token_hex(32))"`. Keep these secrets private.
 4. Run `docker compose up --build`.
-5. Open http://localhost:3000; choose **Admin** and sign in with the administrator credentials you configured.
+5. Open http://localhost:3000; choose **Admin** and sign in with the administrator credentials you configured (email, or optional `ADMIN_USERNAME`).
 6. Create teacher, student or additional admin accounts under **User management**. New accounts can sign in by choosing their corresponding role.
 
 The first admin is created automatically only if no admin exists. Changing the bootstrap password later does not reset an existing admin's password. You can clear the bootstrap password from the environment after the initial account exists. The initial password for each created account is set by the admin; no email, forced rotation or reset functionality is included yet.
@@ -35,22 +35,22 @@ API documentation: http://localhost:8000/docs.
 
 ## Existing database
 
-If you ran version 1, keep using its original Compose project name and database volume to retain existing users. When starting version 2, the backend adds a role column if missing, assigning existing users the student role. Choose a bootstrap admin email not belonging to an existing account. Back up the database before upgrading. Do not use `docker compose down -v` unless you want to delete all account data.
+If you ran version 1, keep using its original Compose project name and database volume to retain existing users. Alembic adopts the previous unversioned schema, adds a role column if missing (assigning existing users the student role), and adds an optional unique username without changing existing credentials. Choose a bootstrap admin email not belonging to an existing account. Back up the database before upgrading. Do not use `docker compose down -v` unless you want to delete all account data.
 
 ## API
 
-- `POST /auth/login` — email, password and role
+- `POST /auth/login` — identifier (username or email), password and role; legacy `email` and `username` request keys are also accepted
 - `GET /auth/me` — authenticated user's actual database role
 - `POST /auth/logout` — removes session cookie
 - `GET /admin/users` — admin-only account list
-- `POST /admin/users` — admin-only account creation, with email, password and role
+- `POST /admin/users` — admin-only account creation, with email, optional username, password and role
 - `GET /health` — health endpoint
 
 Unauthorized requests receive HTTP 401, authenticated non-admin users receive HTTP 403 on admin endpoints. The selected login role is verified against the database; selecting Admin cannot elevate privileges. Passwords are hashed with Argon2. The signed session cookie is HTTP-only.
 
 ## Before production
 
-This is a local development starter, not a complete production identity system. The Compose services bind to localhost; the PostgreSQL password is unchanged from version 1 for local volume compatibility. Rotate secrets, use HTTPS with secure cookies, use a maintained dependency lockfile and audit/update dependencies, add rate limits, session revocation, robust CSRF protection for your deployment, password reset/rotation, email verification, audit logging, pagination, account lifecycle management and database migrations. The current migration/bootstrap is designed for a single backend instance, not parallel startup. Logout clears the browser cookie; it does not revoke a copied token.
+This is a local development starter, not a complete production identity system. The Compose services bind to localhost; the PostgreSQL password is unchanged from version 1 for local volume compatibility. Rotate secrets, use HTTPS with secure cookies, use a maintained dependency lockfile and audit/update dependencies, add rate limits, session revocation, robust CSRF protection for your deployment, password reset/rotation, email verification, audit logging, pagination, account lifecycle management. Use a dedicated migration job and a single bootstrap process before starting multiple backend instances. Logout clears the browser cookie; it does not revoke a copied token.
 
 ## Automated checks
 
@@ -80,7 +80,7 @@ answer keys must not be committed to a public repository.
 
 ### Database schema
 
-The existing `users` table is preserved. SQLAlchemy creates these additional tables
+The existing `users` table is preserved. Alembic creates or upgrades these additional tables
 on startup; a PostgreSQL deployment persists them in the same existing volume.
 
 | Table | Purpose / relationships |
@@ -160,7 +160,7 @@ staff endpoints or answer keys for unfinished attempts.
 - Science, Technology & Environment
 - Current Events
 
-On startup, missing default subjects are seeded by stable identifiers, so
+The initial Alembic migration seeds missing default subjects by stable identifiers, so
 renaming a default subject does not create a second copy at restart. The Subjects
 dashboard allows adding, searching and editing names/descriptions; duplicate
 names are rejected case-insensitively. A subject's ID remains stable when renamed.
@@ -194,13 +194,11 @@ rename cannot rewrite results for old student attempts. Saving a draft captures
 the current catalogue name.
 `exams.revision` prevents stale concurrent authoring updates;
 `exams.created_by_id` records the creating staff account for new exams.
-The startup migration backfills previous section subjects (Maths and Reasoning
+The initial Alembic migration backfills previous section subjects (Maths and Reasoning
 aliases are recognized; additional legacy subjects are preserved when necessary).
 Existing exams, choices, attempt IDs and scores are not replaced.
 
-Back up PostgreSQL before applying an upgrade. The built-in startup migration
-is designed for a single backend instance; use a managed migration workflow
-before a multi-instance production deployment.
+Back up PostgreSQL before applying an upgrade. Alembic tracks revisions in `alembic_version`. Use a dedicated migration job and a single bootstrap process before a multi-instance production deployment.
 
 ### Staff API
 
@@ -237,11 +235,12 @@ It defines all nine tables, their primary/foreign/unique keys, check constraints
 indexes and the nine default subjects. It is generated from the same SQLAlchemy
 metadata used by the application, so the two schema definitions stay aligned.
 
-**Docker Compose:** For a new PostgreSQL data volume, the PostgreSQL container
-executes the script automatically from `/docker-entrypoint-initdb.d`. The backend
-still performs its normal startup checks, existing-version upgrades, admin
+**Docker Compose:** Alembic is now the sole schema initializer for new volumes.
+The standalone SQL script is no longer mounted into PostgreSQL, to avoid applying
+the latest schema before historical migrations. The backend also adopts existing
+volumes initialized by the previous release, then performs admin
 bootstrap (using `ADMIN_EMAIL` and `ADMIN_PASSWORD`), and optional demo exam seeding.
-No password hashes or user accounts are inserted by the SQL script.
+No password hashes or user accounts are inserted by the SQL script; the optional Python seed creates demo accounts.
 
 **Manual installation:** Create an empty PostgreSQL database (for example,
 `loginapp`) and grant the application database user the necessary privileges.
@@ -253,13 +252,15 @@ psql -h localhost -U appuser -d loginapp -v ON_ERROR_STOP=1 -f database/schema.s
 
 Use the appropriate host, user and database for your configuration. You can
 also open and execute the script in pgAdmin's Query Tool against an empty
-database. The script runs in a transaction. It is **not an upgrade script**:
+database. The script runs in a transaction. For this release, Alembic can adopt a database
+initialized with this snapshot on first startup. When adding future revisions,
+review snapshot adoption and stamping before using a newer standalone script.
+It is **not an upgrade script**:
 do not run it against an existing examApp database. For existing Docker
-volumes, leave the data volume in place; the backend's existing idempotent
-startup migration handles the earlier schemas. Back up before upgrading and
+volumes, leave the data volume in place; Alembic handles the supported earlier schemas. Back up before upgrading and
 never delete a data volume just to apply a schema change.
 
-**Keep schema.sql up to date:** When SQLAlchemy models change, regenerate the
+**Keep schema.sql up to date:** When SQLAlchemy models change, create and review an Alembic revision first, then regenerate the
 script and check the result (run from the repository root, with the backend's
 requirements installed in your Python environment):
 
@@ -273,3 +274,101 @@ This generation step is offline and does not modify a database. Application
 level validation (roles, cross-question answer ownership, question correctness,
 publication/attempt rules) remains enforced by the FastAPI backend rather than
 being duplicated in SQL.
+
+## Alembic database migrations
+
+The backend runs `alembic upgrade head` automatically at startup, before creating
+any users or sample exams. Alembic records the applied revision in the
+`alembic_version` table. Existing installations are adopted without deleting
+users, exams, or attempts. The initial revision recognizes the previous
+examApp schemas; arbitrary manually modified databases are not supported.
+
+| Revision | Purpose |
+| --- | --- |
+| `0001_initial_schema` | Create or adopt the existing exam schema, backfill roles/subjects and seed the default subjects |
+| `0002_usernames` | Add an optional unique username to users |
+
+### Run migrations manually with Docker
+
+From the project root, after configuring `.env`:
+
+```bash
+docker compose build backend
+docker compose run --rm backend alembic upgrade head
+docker compose run --rm backend alembic current
+docker compose run --rm backend alembic history
+docker compose up --build
+```
+
+On an existing deployment, back up PostgreSQL and stop the backend before
+upgrading. Retain the database volume. The baseline migration needs a live
+database to inspect legacy schemas; offline SQL migration generation is not
+supported. The baseline cannot be downgraded safely. Restore a verified backup
+if a rollback across that revision is required.
+
+### Local Python development
+
+From the backend directory, with your Python virtual environment active,
+install the requirements and set the database URL (example for the local
+Compose database; substitute your own credentials):
+
+```bash
+cd backend
+python -m pip install -r requirements.txt
+export DATABASE_URL='postgresql+psycopg://appuser:change-this-local-password@localhost:5432/loginapp'
+alembic upgrade head
+alembic current
+alembic history
+```
+
+On Windows PowerShell use `$env:DATABASE_URL = 'postgresql+psycopg://...'`
+with your real connection URL instead of `export`. The database must already
+exist. The Alembic CLI does not require a JWT secret; the running API does.
+
+For future schema changes, modify the SQLAlchemy models first, then:
+
+```bash
+alembic revision --autogenerate -m "describe schema change"
+# Review and edit the generated revision, especially data migrations.
+alembic upgrade head
+alembic check
+python -m scripts.generate_schema
+python -m scripts.generate_schema --check
+```
+
+Commit the new migration, updated models and regenerated standalone schema
+together. Never edit an already-applied migration to make a new change.
+
+## Optional sample user accounts (local testing only)
+
+For a development database, set `SEED_DEMO_USERS=true` in `.env` and run
+`docker compose up --build`. Existing accounts can continue to sign in by email.
+Select the role on the login screen and enter the username and password below.
+
+| Username | Password | Role |
+| --- | --- | --- |
+| admin | password@1234 | admin |
+| teacher1 | test@1234 | teacher |
+| teacher2 | test@1234 | teacher |
+| ravi | test | student |
+| neha | test | student |
+| sunil | test | student |
+
+Each demo user's email is `<username>@example.com`. The demo seed stores
+Argon2 password hashes, not plaintext passwords, and creates only missing
+accounts. If a username or email already exists, the existing account remains
+unchanged (even if its password or role differs). The demo admin is seeded
+before the regular bootstrap, so a fresh demo database does not require
+`ADMIN_EMAIL` or `ADMIN_PASSWORD`. A valid `JWT_SECRET` is still required.
+
+The seed is disabled by default. To explicitly seed a running local installation:
+
+```bash
+docker compose exec backend python -m app.seed_users
+```
+
+Do not enable demo users in production; these credentials are public and weak
+by design. Turning the flag off prevents future automatic seeding but does not
+delete existing demo accounts. Use a separate database for real users.
+Only the demo seed bypasses the normal 8-character minimum password requirement;
+admin-created accounts still require at least 8 characters.

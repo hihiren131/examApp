@@ -5,11 +5,11 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import func, inspect, select, text
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .main import User, engine, get_db, require_user, verify_origin
+from .main import User, get_db, require_user, verify_origin
 from .exams import Subject, Exam, ExamSection, Question, QuestionOption, ExamAttempt
 
 DEFAULT_SUBJECTS = (
@@ -27,48 +27,6 @@ DEFAULT_SUBJECTS = (
 
 def name_key(name: str) -> str:
     return " ".join(name.split()).casefold()
-
-
-def initialize_subjects_and_schema():
-    """Add new columns without replacing previous exams or responses."""
-    with engine.begin() as conn:
-        exam_cols = {c["name"] for c in inspect(conn).get_columns("exams")}
-        section_cols = {c["name"] for c in inspect(conn).get_columns("exam_sections")}
-        if "revision" not in exam_cols:
-            conn.execute(text("ALTER TABLE exams ADD COLUMN revision INTEGER NOT NULL DEFAULT 1"))
-        if "created_by_id" not in exam_cols:
-            conn.execute(text("ALTER TABLE exams ADD COLUMN created_by_id INTEGER REFERENCES users(id)"))
-        if "subject_id" not in section_cols:
-            conn.execute(text("ALTER TABLE exam_sections ADD COLUMN subject_id INTEGER REFERENCES subjects(id)"))
-            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_exam_sections_subject_id ON exam_sections (subject_id)"))
-        # Seed by stable identifier, so a renamed subject doesn't reappear on restart.
-        with Session(bind=conn) as db:
-            for code, name in DEFAULT_SUBJECTS:
-                if db.scalar(select(Subject.id).where(Subject.code == code)) is None:
-                    existing = db.scalar(select(Subject).where(Subject.name_key == name_key(name)))
-                    if existing:
-                        existing.code = code
-                    else:
-                        db.add(Subject(code=code, name=name, name_key=name_key(name), description=""))
-            db.flush()
-            aliases = {"quantitative aptitude": "maths", "logical reasoning": "reasoning"}
-            for section in db.execute(text("SELECT id, title FROM exam_sections WHERE subject_id IS NULL")).mappings().all():
-                key = name_key(section["title"])
-                if key in aliases:
-                    subject = db.scalar(select(Subject).where(Subject.code == aliases[key]))
-                else:
-                    subject = db.scalar(select(Subject).where(Subject.name_key == key))
-                if subject is None:
-                    subject = Subject(code="legacy-" + uuid4().hex, name=section["title"], name_key=key, description="Migrated from a previous exam.")
-                    db.add(subject)
-                    db.flush()
-                db.execute(text("UPDATE exam_sections SET subject_id = :subject_id WHERE id = :id"),
-                           {"subject_id": subject.id, "id": section["id"]})
-            db.flush()
-        # SQLite does not support ALTER COLUMN; the migration backfills all rows.
-        # Fresh databases have NOT NULL from the model, upgraded PostgreSQL gains it here.
-        if conn.dialect.name == "postgresql" and "subject_id" not in section_cols:
-            conn.execute(text("ALTER TABLE exam_sections ALTER COLUMN subject_id SET NOT NULL"))
 
 
 def require_staff(user: User = Depends(require_user)):

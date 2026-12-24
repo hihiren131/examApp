@@ -5,13 +5,14 @@ import StudentExams from "./components/StudentExams";
 import StaffDashboard from "./components/StaffDashboard";
 
 type Role = "admin" | "teacher" | "student";
-type User = { id: number; email: string; role: Role };
+type User = { id: number; email: string; username: string | null; role: Role };
 const roles: Role[] = ["admin", "teacher", "student"];
 const labels: Record<Role, string> = { admin: "Admin", teacher: "Teacher", student: "Student" };
 
 function AdminDashboard({ user }: { user: User }) {
   const [users, setUsers] = useState<User[]>([]);
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("student");
   const [busy, setBusy] = useState(false);
@@ -34,10 +35,10 @@ function AdminDashboard({ user }: { user: User }) {
     setBusy(true); setNotice(null);
     try {
       const created = await api<User>("/admin/users", {
-        method: "POST", body: JSON.stringify({ email, password, role }),
+        method: "POST", body: JSON.stringify({ email, username: username.trim() || null, password, role }),
       });
       setNotice({ message: `${labels[created.role]} account created for ${created.email}.`, error: false });
-      setEmail(""); setPassword(""); setRole("student");
+      setEmail(""); setUsername(""); setPassword(""); setRole("student");
       await loadUsers();
     } catch (error) {
       setNotice({ message: error instanceof Error ? error.message : "Could not create account.", error: true });
@@ -57,6 +58,8 @@ function AdminDashboard({ user }: { user: User }) {
           <select id="new-role" value={role} onChange={e => setRole(e.target.value as Role)} disabled={busy}>
             {roles.map(r => <option key={r} value={r}>{labels[r]}</option>)}
           </select>
+          <label htmlFor="new-username">Username (optional)</label>
+          <input id="new-username" type="text" autoComplete="off" placeholder="e.g. student01" value={username} onChange={e => setUsername(e.target.value)} minLength={3} maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{2,63}" disabled={busy}/>
           <label htmlFor="new-email">Email address</label>
           <input id="new-email" type="email" placeholder="name@example.com" value={email} onChange={e => setEmail(e.target.value)} required disabled={busy} />
           <label htmlFor="new-password">Initial password</label>
@@ -68,8 +71,8 @@ function AdminDashboard({ user }: { user: User }) {
       <section className="section-card">
         <div className="section-heading"><h2>Accounts</h2><span className="count">{users.length}</span><button className="link refresh" onClick={loadUsers} disabled={loading}>Refresh</button></div>
         {loading ? <p className="sub" role="status">Loading accounts…</p> : listError ? <p className="message" role="alert">{listError}</p> :
-          <div className="table-scroll"><table><thead><tr><th>Email</th><th>Role</th></tr></thead><tbody>
-            {users.map(account => <tr key={account.id}><td>{account.email}{account.id === user.id && <small className="you"> (you)</small>}</td><td><span className={`role-badge ${account.role}`}>{labels[account.role]}</span></td></tr>)}
+          <div className="table-scroll"><table><thead><tr><th>Username</th><th>Email</th><th>Role</th></tr></thead><tbody>
+            {users.map(account => <tr key={account.id}><td>{account.username || "—"}</td><td>{account.email}{account.id === user.id && <small className="you"> (you)</small>}</td><td><span className={`role-badge ${account.role}`}>{labels[account.role]}</span></td></tr>)}
           </tbody></table>{users.length === 0 && <p className="sub">No accounts found.</p>}</div>}
       </section>
     </div>
@@ -79,7 +82,7 @@ function AdminDashboard({ user }: { user: User }) {
 export default function Home() {
   const [role, setRole] = useState<Role>("student");
   const [user, setUser] = useState<User | null>(null);
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -92,7 +95,7 @@ export default function Home() {
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setMessage(""); setBusy(true);
     try {
-      setUser(await api<User>("/auth/login", { method: "POST", body: JSON.stringify({ email, password, role }) }));
+      setUser(await api<User>("/auth/login", { method: "POST", body: JSON.stringify({ identifier, password, role }) }));
       setPassword("");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to sign in."); }
     finally { setBusy(false); }
@@ -113,7 +116,7 @@ export default function Home() {
       </header>
       {checking ? <div className="content"><p role="status">Checking your session…</p></div> :
       user ? <div className="content">
-        <div className="signed-in"><span className="role-badge" >{labels[user.role]}</span><span>{user.email}</span></div>
+        <div className="signed-in"><span className="role-badge" >{labels[user.role]}</span><span>{user.username || user.email}</span></div>
         {user.role === "student" ? <StudentExams/> : <StaffDashboard role={user.role} users={user.role === "admin" ? <AdminDashboard user={user}/> : undefined}/>}
         {message && <p className="message" role="alert">{message}</p>}
       </div> :
@@ -124,10 +127,10 @@ export default function Home() {
           <button type="button" className={role === r ? "role selected" : "role"} key={r} aria-pressed={role === r} disabled={busy} onClick={() => {setRole(r); setPassword(""); setMessage("");}}>{labels[r]}</button>
         )}</div>
         <form onSubmit={login}>
-          <label htmlFor="email">Email address</label>
-          <input id="email" type="email" autoComplete="username" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} required disabled={busy}/>
+          <label htmlFor="identifier">Username or email</label>
+          <input id="identifier" type="text" autoComplete="username" placeholder="Username or email" value={identifier} onChange={e => setIdentifier(e.target.value)} maxLength={320} required disabled={busy}/>
           <label htmlFor="password">Password</label>
-          <input id="password" type="password" autoComplete="current-password" placeholder="Enter your password" value={password} onChange={e => setPassword(e.target.value)} minLength={8} maxLength={128} required disabled={busy}/>
+          <input id="password" type="password" autoComplete="current-password" placeholder="Enter your password" value={password} onChange={e => setPassword(e.target.value)} minLength={1} maxLength={128} required disabled={busy}/>
           <button className="primary" disabled={busy}>{busy ? "Signing in…" : `Sign in as ${labels[role]}`}</button>
         </form>
         {message && <p className="message" role="alert">{message}</p>}

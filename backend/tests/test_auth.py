@@ -38,6 +38,7 @@ class RoleAccessTests(unittest.TestCase):
                 ADMIN_PASSWORD="admin-test-password",
                 FRONTEND_ORIGIN="http://localhost:3000",
                 COOKIE_SECURE="false",
+                SEED_DEMO_USERS="false",
             )
             from app.main import app, engine, SessionLocal, User, password_hash
             from sqlalchemy import select

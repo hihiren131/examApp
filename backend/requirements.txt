@@ -5,3 +5,4 @@ psycopg[binary]==3.2.3
 pwdlib[argon2]==0.2.1
 PyJWT==2.10.1
 pydantic[email]==2.10.4
+alembic==1.14.1

@@ -19,6 +19,7 @@ CREATE TABLE subjects (
 CREATE TABLE users (
 	id SERIAL NOT NULL,
 	email VARCHAR(320) NOT NULL,
+	username VARCHAR(64),
 	password_hash VARCHAR(512) NOT NULL,
 	role VARCHAR(16) DEFAULT 'student' NOT NULL,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
@@ -27,6 +28,7 @@ CREATE TABLE users (
 );
 CREATE UNIQUE INDEX ix_users_email ON users (email);
 CREATE INDEX ix_users_id ON users (id);
+CREATE UNIQUE INDEX ix_users_username ON users (username);
 
 CREATE TABLE exams (
 	id SERIAL NOT NULL,

@@ -3,7 +3,8 @@ from fastapi.testclient import TestClient
 
 
 def check_authoring(test, app, admin):
-    from app.authoring import DEFAULT_SUBJECTS, initialize_subjects_and_schema
+    from app.authoring import DEFAULT_SUBJECTS
+    from app.db_migrations import upgrade_database
     from app.main import SessionLocal
     from app.exams import Exam, Subject
     from sqlalchemy import select
@@ -37,7 +38,7 @@ def check_authoring(test, app, admin):
         test.assertEqual(renamed.status_code, 200)
         test.assertEqual(renamed.json()["id"], computer["id"])
         test.assertEqual(teacher.put(f"/staff/subjects/{maths['id']}",json={"name":"Mathematics"}).status_code,200)
-        initialize_subjects_and_schema()
+        upgrade_database()
         test.assertEqual(len(teacher.get("/staff/subjects").json()),10)
         test.assertIn("Mathematics",[s["name"] for s in teacher.get("/staff/subjects").json()])
 

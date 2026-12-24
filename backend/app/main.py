@@ -10,9 +10,9 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from jwt import InvalidTokenError
 from pwdlib import PasswordHash
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import AliasChoices, BaseModel, EmailStr, Field
 from sqlalchemy import (
-    CheckConstraint, DateTime, Integer, String, create_engine, func, inspect, select, text,
+    CheckConstraint, DateTime, Integer, String, create_engine, func, select,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -48,6 +48,7 @@ class User(Base):
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
+    username: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False, server_default="student")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -55,31 +56,36 @@ class User(Base):
 
 class Credentials(BaseModel):
     email: EmailStr
+    username: str | None = Field(default=None, min_length=3, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$")
     password: str = Field(min_length=8, max_length=128)
+    role: Role
+
+
+class LoginRequest(BaseModel):
+    # Backward compatible with API callers that previously sent email.
+    identifier: str = Field(min_length=1, max_length=320, validation_alias=AliasChoices("identifier", "username", "email"))
+    password: str = Field(min_length=1, max_length=128)
     role: Role
 
 
 class UserOut(BaseModel):
     id: int
     email: EmailStr
+    username: str | None = None
     role: Role
 
 
 def user_out(user: User) -> UserOut:
-    return UserOut(id=user.id, email=user.email, role=user.role)
+    return UserOut(id=user.id, email=user.email, username=user.username, role=user.role)
 
 
 def initialize_database():
-    Base.metadata.create_all(bind=engine)
-    # One-time migration for databases created by the original starter project.
-    with engine.begin() as conn:
-        if "role" not in {c["name"] for c in inspect(conn).get_columns("users")}:
-            conn.execute(text(
-                "ALTER TABLE users ADD COLUMN role VARCHAR(16) NOT NULL "
-                "DEFAULT 'student' CHECK (role IN ('admin', 'teacher', 'student'))"
-            ))
+    from .db_migrations import upgrade_database
+    upgrade_database()
 
-    authoring.initialize_subjects_and_schema()
+    if os.getenv("SEED_DEMO_USERS", "false").lower() == "true":
+        from .seed_users import seed_demo_users
+        seed_demo_users()
 
     # Bootstrap only when no administrator exists; never promote an old account.
     with SessionLocal() as db:
@@ -89,11 +95,14 @@ def initialize_database():
         password = os.getenv("ADMIN_PASSWORD", "")
         if not email or not password:
             raise RuntimeError("Set ADMIN_EMAIL and ADMIN_PASSWORD before first startup.")
-        data = Credentials(email=email, password=password, role=Role.ADMIN)
+        data = Credentials(email=email, username=os.getenv("ADMIN_USERNAME") or None, password=password, role=Role.ADMIN)
         email = data.email.lower()
         if db.scalar(select(User.id).where(User.email == email)) is not None:
             raise RuntimeError("Bootstrap admin email already belongs to a non-admin user. Choose a different email.")
-        db.add(User(email=email, password_hash=password_hash.hash(data.password), role=Role.ADMIN.value))
+        username = data.username.lower() if data.username else None
+        if username and db.scalar(select(User.id).where(User.username == username)) is not None:
+            raise RuntimeError("Bootstrap admin username already exists. Choose a different username.")
+        db.add(User(email=email, username=username, password_hash=password_hash.hash(data.password), role=Role.ADMIN.value))
         db.commit()
 
 
@@ -173,11 +182,13 @@ def health():
 
 
 @app.post("/auth/login", response_model=UserOut, dependencies=[Depends(verify_origin)])
-def login(data: Credentials, response: Response, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.email == data.email.lower()))
+def login(data: LoginRequest, response: Response, db: Session = Depends(get_db)):
+    identifier = data.identifier.strip().lower()
+    match = User.email == identifier if "@" in identifier else User.username == identifier
+    user = db.scalar(select(User).where(match))
     valid_password = password_hash.verify(data.password, user.password_hash if user else dummy_hash)
     if not user or not valid_password or user.role != data.role.value:
-        raise HTTPException(401, "Incorrect email, password or role.")
+        raise HTTPException(401, "Incorrect username, email, password or role.")
     set_session_cookie(response, user.id)
     return user_out(user)
 
@@ -200,13 +211,13 @@ def list_users(admin: User = Depends(require_admin), db: Session = Depends(get_d
 
 @app.post("/admin/users", response_model=UserOut, status_code=201, dependencies=[Depends(verify_origin)])
 def create_user(data: Credentials, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    user = User(email=data.email.lower(), password_hash=password_hash.hash(data.password), role=data.role.value)
+    user = User(email=data.email.lower(), username=data.username.lower() if data.username else None, password_hash=password_hash.hash(data.password), role=data.role.value)
     db.add(user)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "An account with this email already exists.")
+        raise HTTPException(409, "An account with this email or username already exists.")
     db.refresh(user)
     # Do not replace the administrator's session with the new user's session.
     return user_out(user)
