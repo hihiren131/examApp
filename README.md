@@ -422,3 +422,7 @@ After submitting or expiring a Free exam, students can select **Retake free exam
 **Paid exams cannot be started yet:** purchasing and entitlement verification are deliberately not implemented. They are shown as locked. Add a server-side entitlement flow before allowing paid starts; do not grant access based solely on client UI flags. No subscription, checkout or payment credentials are stored.
 
 Alembic `0004_exam_types_and_retakes` removes the old one-attempt unique constraint, adds numbered attempts and a unique partial index for in-progress attempts, and creates the type catalogue. Take a database backup before deploying. Normal backend startup upgrades automatically, or run `cd backend && python -m alembic upgrade head` on an isolated database first.
+
+
+### Unified sign-in
+All account types sign in using username or email and password. The server determines the role from the authenticated account and the UI opens the appropriate dashboard. Older API clients may still supply a matching role; it never grants privileges.
