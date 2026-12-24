@@ -5,6 +5,15 @@
 
 BEGIN;
 
+CREATE TABLE exam_types (
+	code VARCHAR(32) NOT NULL,
+	name VARCHAR(80) NOT NULL,
+	allows_retakes BOOLEAN NOT NULL,
+	requires_access BOOLEAN NOT NULL,
+	PRIMARY KEY (code),
+	UNIQUE (name)
+);
+
 CREATE TABLE subjects (
 	id SERIAL NOT NULL,
 	code VARCHAR(80) NOT NULL,
@@ -36,13 +45,15 @@ CREATE TABLE exams (
 	title VARCHAR(200) NOT NULL,
 	description TEXT NOT NULL,
 	duration_minutes INTEGER NOT NULL,
+	exam_type_code VARCHAR(32) DEFAULT 'free' NOT NULL,
 	published BOOLEAN NOT NULL,
 	revision INTEGER DEFAULT '1' NOT NULL,
 	created_by_id INTEGER,
 	PRIMARY KEY (id),
 	CONSTRAINT exam_positive_duration CHECK (duration_minutes > 0),
 	UNIQUE (code),
-	FOREIGN KEY(created_by_id) REFERENCES users (id)
+	FOREIGN KEY(created_by_id) REFERENCES users (id),
+	FOREIGN KEY(exam_type_code) REFERENCES exam_types (code)
 );
 
 CREATE TABLE exam_sections (
@@ -84,6 +95,7 @@ CREATE TABLE exam_attempts (
 	id SERIAL NOT NULL,
 	exam_id INTEGER NOT NULL,
 	student_id INTEGER NOT NULL,
+	attempt_number INTEGER DEFAULT '1' NOT NULL,
 	started_at TIMESTAMP WITH TIME ZONE NOT NULL,
 	deadline_at TIMESTAMP WITH TIME ZONE NOT NULL,
 	submitted_at TIMESTAMP WITH TIME ZONE,
@@ -92,7 +104,7 @@ CREATE TABLE exam_attempts (
 	current_question_id INTEGER NOT NULL,
 	score NUMERIC(12, 2),
 	PRIMARY KEY (id),
-	CONSTRAINT one_attempt_per_student_exam UNIQUE (exam_id, student_id),
+	CONSTRAINT unique_exam_attempt_number UNIQUE (exam_id, student_id, attempt_number),
 	CHECK (status IN ('in_progress', 'submitted', 'expired')),
 	FOREIGN KEY(exam_id) REFERENCES exams (id),
 	FOREIGN KEY(student_id) REFERENCES users (id),
@@ -102,6 +114,7 @@ CREATE INDEX ix_exam_attempts_deadline_at ON exam_attempts (deadline_at);
 CREATE INDEX ix_exam_attempts_exam_id ON exam_attempts (exam_id);
 CREATE INDEX ix_exam_attempts_status ON exam_attempts (status);
 CREATE INDEX ix_exam_attempts_student_id ON exam_attempts (student_id);
+CREATE UNIQUE INDEX one_active_attempt_per_student_exam ON exam_attempts (exam_id, student_id) WHERE status = 'in_progress';
 
 CREATE TABLE exam_question_options (
 	id SERIAL NOT NULL,
@@ -140,6 +153,10 @@ CREATE TABLE exam_response_selections (
 	FOREIGN KEY(response_id) REFERENCES exam_responses (id),
 	FOREIGN KEY(option_id) REFERENCES exam_question_options (id)
 );
+
+-- Built-in exam type policies.
+INSERT INTO exam_types (code, name, allows_retakes, requires_access) VALUES ('free', 'Free', true, false);
+INSERT INTO exam_types (code, name, allows_retakes, requires_access) VALUES ('paid', 'Paid', false, true);
 
 -- Default subject catalogue.
 INSERT INTO subjects (code, name, name_key, description) VALUES ('maths', 'Maths', 'maths', '') RETURNING subjects.id;
