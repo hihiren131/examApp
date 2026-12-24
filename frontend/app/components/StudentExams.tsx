@@ -240,11 +240,11 @@ export default function StudentExams() {
         {showPalette&&<aside className="exam-surface exam-palette" aria-label="Question navigator">
         <div className="exam-heading"><h2>Question navigator</h2><button className="exam-link" onClick={()=>setShowPalette(false)}>Hide</button></div>
         <Legend questions={all}/>
-        <h3 className="palette-section-title">{section.title}</h3>
-        <div className="question-grid" aria-label={`${section.title} questions`}>
-          {section.questions.map(x=>{
+        <h3 className="palette-section-title">All questions</h3>
+        <div className="question-grid" aria-label="All exam questions">
+          {all.map((x,i)=>{
             const status=questionStatus(x);
-            const questionNumber=all.indexOf(x)+1;
+            const questionNumber=i+1;
             return <button key={x.id}
               type="button"
               className={`palette-key ${status} ${x.id===q.id?"current":""}`}

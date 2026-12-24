@@ -4,6 +4,8 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Question navigator now displays all exam questions with continuous numbering across sections; selecting a question activates its section while preserving status colours and saved answers.
+
 - Added a database-backed exam-type catalogue (`free` and `paid`) with policy flags; staff select type when authoring or duplicating an exam. Existing exams default to Free.
 - Free exams now allow repeat attempts after finalization, preserving each prior attempt, answers, deadlines and results. Added student attempt-history API and UI.
 - Paid exams are explicitly locked (no payment or entitlement integration yet), preventing unauthorized free access; active attempts still resume as before.
