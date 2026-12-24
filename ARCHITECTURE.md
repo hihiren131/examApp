@@ -43,7 +43,8 @@ The browser calls same-origin /api paths, not a public FastAPI address. The Next
 |---|---|
 | users | Unique email, optional unique username; password hash and role |
 | subjects | Stable unique code and normalized unique name; description |
-| exams | Unique exam code, duration, publication state, revision, creator |
+| exam_types | Extensible type codes and policy flags for retakes and access requirements |
+| exams | Unique exam code, exam type FK, duration, publication state, revision, creator |
 | exam_sections | Exam FK and subject FK, ordered section and historical title |
 | exam_questions | Section FK, order, prompt, question type, positive/negative decimal marks, solution, nullable Gujarati prompt and solution |
 | exam_question_options | Question FK, ordered label, nullable Gujarati label and correctness flag |
@@ -67,14 +68,14 @@ erDiagram
     EXAM_QUESTION_OPTIONS ||--o{ EXAM_RESPONSE_SELECTIONS : chosen
 ```
 
-Current migrations: 0001_initial_schema (create/adopt prior schema, roles/subjects/default catalogue); 0002_usernames (optional unique username); 0003_exam_languages (translation fields, saved language and backfill for the seeded practice exam). Backend upgrades before bootstrap. Standalone SQL is a snapshot, not a migration. Apply new revisions with reviewed data backfills and regenerate the snapshot; back up existing data and never remove volumes to upgrade.
+Current migrations: 0001_initial_schema (create/adopt prior schema, roles/subjects/default catalogue); 0002_usernames (optional unique username); 0003_exam_languages (translation fields, saved language and backfill for the seeded practice exam); 0004_exam_types_and_retakes (exam type policies, numbered attempt history and an active-attempt uniqueness index). Backend upgrades before bootstrap. Standalone SQL is a snapshot, not a migration. Apply new revisions with reviewed data backfills and regenerate the snapshot; back up existing data and never remove volumes to upgrade.
 
 ## API and concurrency
 
 - /auth/login, /auth/me, /auth/logout: authentication and session.
 - /admin/users: admin-only list/create.
-- /staff/subjects and /staff/exams: staff-only catalogue, draft, revision, publish, return to draft, duplicate.
-- /student/exams and /student/attempts: student-only listing, start/resume, response and submission, results scoped to owner.
+- /staff/subjects, /staff/exam-types and /staff/exams: staff-only subject/type catalogue, draft, revision, publish, return to draft, duplicate.
+- /student/exams and /student/attempts: student-only listing, start/resume, past attempt history, response and submission, results scoped to owner. Paid exams are locked until entitlement is implemented.
 - /health and /ready: liveness and database readiness; frontend /healthz.
 
 Exam start and staff publication transitions lock the same exam row; attempt writes and finalization serialize on attempt locks. The backend stores deadlines in UTC, and checks them synchronously before accepting updates, with a periodic worker to catch up on expired attempts. API admission control, bounded database pool and bounded Argon2 work reduce overload. The served exam state must not include correctness flags until finalization.
