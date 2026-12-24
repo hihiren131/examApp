@@ -90,7 +90,15 @@ def check_student_exam_flow(test, app, admin):
         test.assertEqual(student.post(path+"/submit").json()["score"], 0.25)
         test.assertEqual(student.post(f"/student/exams/{exam_id}/start", json={"agreed":True}).json()["status"], "submitted")
 
-        second = other.post(f"/student/exams/{exam_id}/start", json={"agreed":True}).json()
+        second = other.post(f"/student/exams/{exam_id}/start", json={"agreed":True, "language":"gu"}).json()
+        test.assertEqual(second["language"], "gu")
+        gu_questions = [q for section in second["sections"] for q in section["questions"]]
+        test.assertIn("પુસ્તકની કિંમત", gu_questions[0]["prompt"])
+        test.assertEqual(gu_questions[6]["options"][2]["label"], "પાટણ")
+        test.assertNotIn("correct_option_ids", gu_questions[0])
+        gu_resume = other.get(f"/student/attempts/{second['id']}").json()
+        test.assertEqual(gu_resume["language"], "gu")
+        test.assertEqual(other.post(f"/student/exams/{exam_id}/start", json={"agreed":True, "language":"en"}).json()["language"], "gu")
         second_path = f"/student/attempts/{second['id']}"
         test.assertEqual(other.post(second_path+"/response", json={"question_id":qs[1]["id"],"selected_option_ids":[qs[1]["options"][i]["id"] for i in [3,1,0]]}).status_code, 200)
         with SessionLocal() as db:
