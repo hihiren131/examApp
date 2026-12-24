@@ -229,3 +229,47 @@ The teacher-to-student workflow was also exercised in Chromium at desktop and
 mobile widths: add/edit a subject, create a two-section draft with single- and
 multi-select questions, reopen, publish, sign in as a student, complete and
 grade the newly authored exam.
+
+## Standalone PostgreSQL schema creation
+
+The complete fresh-install DDL is in [database/schema.sql](database/schema.sql).
+It defines all nine tables, their primary/foreign/unique keys, check constraints,
+indexes and the nine default subjects. It is generated from the same SQLAlchemy
+metadata used by the application, so the two schema definitions stay aligned.
+
+**Docker Compose:** For a new PostgreSQL data volume, the PostgreSQL container
+executes the script automatically from `/docker-entrypoint-initdb.d`. The backend
+still performs its normal startup checks, existing-version upgrades, admin
+bootstrap (using `ADMIN_EMAIL` and `ADMIN_PASSWORD`), and optional demo exam seeding.
+No password hashes or user accounts are inserted by the SQL script.
+
+**Manual installation:** Create an empty PostgreSQL database (for example,
+`loginapp`) and grant the application database user the necessary privileges.
+Then, from the repository root, run:
+
+```bash
+psql -h localhost -U appuser -d loginapp -v ON_ERROR_STOP=1 -f database/schema.sql
+```
+
+Use the appropriate host, user and database for your configuration. You can
+also open and execute the script in pgAdmin's Query Tool against an empty
+database. The script runs in a transaction. It is **not an upgrade script**:
+do not run it against an existing examApp database. For existing Docker
+volumes, leave the data volume in place; the backend's existing idempotent
+startup migration handles the earlier schemas. Back up before upgrading and
+never delete a data volume just to apply a schema change.
+
+**Keep schema.sql up to date:** When SQLAlchemy models change, regenerate the
+script and check the result (run from the repository root, with the backend's
+requirements installed in your Python environment):
+
+```bash
+cd backend
+python -m scripts.generate_schema
+python -m scripts.generate_schema --check
+```
+
+This generation step is offline and does not modify a database. Application
+level validation (roles, cross-question answer ownership, question correctness,
+publication/attempt rules) remains enforced by the FastAPI backend rather than
+being duplicated in SQL.
