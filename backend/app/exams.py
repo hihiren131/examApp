@@ -3,6 +3,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -68,10 +69,12 @@ class Question(Base):
     section_id: Mapped[int] = mapped_column(ForeignKey("exam_sections.id"), index=True)
     position: Mapped[int] = mapped_column(Integer)
     prompt: Mapped[str] = mapped_column(Text)
+    prompt_gu: Mapped[str | None] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(12))
     positive_marks: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("1"))
     negative_marks: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0"))
     explanation: Mapped[str] = mapped_column(Text, default="")
+    explanation_gu: Mapped[str | None] = mapped_column(Text)
     options: Mapped[list["QuestionOption"]] = relationship(order_by="QuestionOption.position", cascade="all, delete-orphan")
 
 
@@ -82,6 +85,7 @@ class QuestionOption(Base):
     question_id: Mapped[int] = mapped_column(ForeignKey("exam_questions.id"), index=True)
     position: Mapped[int] = mapped_column(Integer)
     label: Mapped[str] = mapped_column(Text)
+    label_gu: Mapped[str | None] = mapped_column(Text)
     is_correct: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -98,6 +102,7 @@ class ExamAttempt(Base):
     deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(16), default="in_progress", index=True)
+    language: Mapped[str] = mapped_column(String(2), nullable=False, default="en", server_default="en")
     current_question_id: Mapped[int] = mapped_column(ForeignKey("exam_questions.id"))
     score: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     exam: Mapped[Exam] = relationship()
@@ -202,6 +207,7 @@ router = APIRouter(prefix="/student", tags=["Student exams"], dependencies=[Depe
 
 class StartRequest(BaseModel):
     agreed: bool
+    language: Literal["en", "gu"] = "en"
 
 
 class ResponseUpdate(BaseModel):
@@ -219,6 +225,10 @@ def locked_attempt(db, student_id, attempt_id):
     return attempt
 
 
+def gujarati_ready(exam):
+    return all(q.prompt_gu and all(o.label_gu for o in q.options) for q in questions(exam))
+
+
 def exam_summary(exam, attempt=None):
     qs = questions(exam)
     return {
@@ -228,11 +238,16 @@ def exam_summary(exam, attempt=None):
         "sections": [{"id": s.id, "title": s.title, "question_count": len(s.questions)} for s in exam.sections],
         "attempt_id": attempt.id if attempt else None,
         "status": attempt.status if attempt else "available",
+        "available_languages": ["en", "gu"] if gujarati_ready(exam) else ["en"],
+        "language": attempt.language if attempt else None,
     }
 
 
 def attempt_state(attempt, db):
     finished = attempt.status != "in_progress"
+    language = attempt.language
+    def localized(english, gujarati):
+        return gujarati or english if language == "gu" else english
     response_by_id = {r.question_id: r for r in attempt.responses}
     sections = []
     for section in attempt.exam.sections:
@@ -240,18 +255,19 @@ def attempt_state(attempt, db):
         for q in section.questions:
             r = response_by_id[q.id]
             row = {
-                "id": q.id, "prompt": q.prompt, "kind": q.kind,
+                "id": q.id, "prompt": localized(q.prompt, q.prompt_gu), "kind": q.kind,
                 "positive_marks": float(q.positive_marks), "negative_marks": float(q.negative_marks),
-                "options": [{"id": o.id, "label": o.label} for o in q.options],
+                "options": [{"id": o.id, "label": localized(o.label, o.label_gu)} for o in q.options],
                 "selected_option_ids": selected(r), "visited": r.visited, "marked_for_review": r.marked_for_review,
             }
             if finished:
-                row.update(correct_option_ids=answer_key(q), explanation=q.explanation,
+                row.update(correct_option_ids=answer_key(q), explanation=localized(q.explanation, q.explanation_gu),
                            outcome=r.outcome, awarded_marks=float(r.awarded_marks))
             rows.append(row)
         sections.append({"id": section.id, "title": section.title, "questions": rows})
     payload = {
         "id": attempt.id, "exam_id": attempt.exam_id, "title": attempt.exam.title,
+        "language": language,
         "status": attempt.status, "started_at": utc(attempt.started_at),
         "deadline_at": utc(attempt.deadline_at), "server_now": now_utc(),
         "submitted_at": utc(attempt.submitted_at) if attempt.submitted_at else None,
@@ -302,13 +318,15 @@ def start_exam(exam_id: int, data: StartRequest, student: User = Depends(require
             db.commit()
         return attempt_state(attempt, db)
     qs = questions(exam)
+    if data.language == "gu" and not gujarati_ready(exam):
+        raise HTTPException(409, "Gujarati translation is not available for this exam.")
     if not qs or any(len(q.options) < 2 or not answer_key(q) or
                      (q.kind == "single" and len(answer_key(q)) != 1) for q in qs):
         raise HTTPException(409, "Exam is not ready.")
     at = now_utc()
     attempt = ExamAttempt(exam_id=exam.id, student_id=student.id, started_at=at,
                           deadline_at=at + timedelta(minutes=exam.duration_minutes),
-                          status="in_progress", current_question_id=qs[0].id)
+                          status="in_progress", language=data.language, current_question_id=qs[0].id)
     attempt.responses = [ExamResponse(question_id=q.id, visited=(q.id == qs[0].id), marked_for_review=False) for q in qs]
     db.add(attempt)
     try:
