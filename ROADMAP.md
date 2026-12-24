@@ -28,7 +28,8 @@ Status as of 24 December 2026. Items below are proposed priorities; no dates, co
 - [ ] Teacher ownership/assignment permissions and access policy.
 - [ ] Exam scheduling, exam assignment/batches and publish/unpublish policy.
 - [ ] Retake policy, attempt history and result comparison.
-- [ ] Reusable question bank, import/export or spreadsheet upload, Gujarati/English language workflow, media support.
+- [x] English/Gujarati question-language selection and translation fields (seeded practice exam translated).
+- [ ] Reusable question bank, import/export or spreadsheet upload, media support. Further translation management/QA may be expanded.
 - [ ] Extended staff results dashboard, exports, question-level analytics, audit history.
 - [ ] Mobile UI/accessibility improvements based on student feedback.
 
