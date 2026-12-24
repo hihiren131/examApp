@@ -50,15 +50,18 @@ class SubjectInput(StrictInput):
 
 class OptionInput(StrictInput):
     label: str = Field(min_length=1, max_length=2000)
+    label_gu: str | None = Field(default=None, max_length=2000)
     is_correct: bool = False
 
 
 class QuestionInput(StrictInput):
     prompt: str = Field(min_length=1, max_length=10000)
+    prompt_gu: str | None = Field(default=None, max_length=10000)
     kind: Literal["single", "multiple"]
     positive_marks: Decimal = Field(gt=0, le=100000, max_digits=8, decimal_places=2)
     negative_marks: Decimal = Field(ge=0, le=100000, max_digits=8, decimal_places=2)
     explanation: str = Field(default="", max_length=10000)
+    explanation_gu: str | None = Field(default=None, max_length=10000)
     options: list[OptionInput] = Field(min_length=2, max_length=20)
 
     @model_validator(mode="after")
@@ -68,6 +71,11 @@ class QuestionInput(StrictInput):
             raise ValueError("Single-select requires exactly one correct option; multi-select requires at least one.")
         if len({name_key(o.label) for o in self.options}) != len(self.options):
             raise ValueError("Answer options must be distinct.")
+        if self.prompt_gu or self.explanation_gu or any(o.label_gu for o in self.options):
+            if not self.prompt_gu or any(not o.label_gu for o in self.options):
+                raise ValueError("Gujarati translations require a question and every answer option.")
+            if len({name_key(o.label_gu) for o in self.options}) != len(self.options):
+                raise ValueError("Gujarati answer options must be distinct.")
         return self
 
 
@@ -152,9 +160,10 @@ def summary(db, exam):
 def exam_data(db, exam):
     return {**summary(db, exam), "sections": [
         {"subject_id": s.subject_id, "title": s.title, "questions": [
-            {"prompt": q.prompt, "kind": q.kind, "positive_marks": float(q.positive_marks),
+            {"prompt": q.prompt, "prompt_gu": q.prompt_gu, "kind": q.kind, "positive_marks": float(q.positive_marks),
              "negative_marks": float(q.negative_marks), "explanation": q.explanation,
-             "options": [{"label": o.label, "is_correct": o.is_correct} for o in q.options]}
+             "explanation_gu": q.explanation_gu,
+             "options": [{"label": o.label, "label_gu": o.label_gu, "is_correct": o.is_correct} for o in q.options]}
             for q in s.questions]} for s in exam.sections]}
 
 
@@ -188,9 +197,9 @@ def apply_content(db, exam, data):
         db.flush()
     exam.sections = [
         ExamSection(position=i+1, subject_id=section.subject_id, title=subjects[section.subject_id].name, questions=[
-            Question(position=j+1, kind=q.kind, prompt=q.prompt, positive_marks=q.positive_marks,
-                     negative_marks=q.negative_marks, explanation=q.explanation, options=[
-                         QuestionOption(position=k+1, label=o.label, is_correct=o.is_correct)
+            Question(position=j+1, kind=q.kind, prompt=q.prompt, prompt_gu=q.prompt_gu, positive_marks=q.positive_marks,
+                     negative_marks=q.negative_marks, explanation=q.explanation, explanation_gu=q.explanation_gu, explanation_gu=q.explanation_gu, options=[
+                         QuestionOption(position=k+1, label=o.label, label_gu=o.label_gu, is_correct=o.is_correct)
                          for k, o in enumerate(q.options)])
             for j, q in enumerate(section.questions)])
         for i, section in enumerate(data.sections)
@@ -267,9 +276,9 @@ def duplicate_exam(exam_id: int, user: User = Depends(require_staff), db: Sessio
     copied = ExamInput(title=(source.title[:193] + " (copy)"), description=source.description,
                        duration_minutes=source.duration_minutes, sections=[
         SectionInput(subject_id=s.subject_id, questions=[
-            QuestionInput(prompt=q.prompt, kind=q.kind, positive_marks=q.positive_marks,
+            QuestionInput(prompt=q.prompt, prompt_gu=q.prompt_gu, kind=q.kind, positive_marks=q.positive_marks,
                           negative_marks=q.negative_marks, explanation=q.explanation,
-                          options=[OptionInput(label=o.label, is_correct=o.is_correct) for o in q.options])
+                          options=[OptionInput(label=o.label, label_gu=o.label_gu, is_correct=o.is_correct) for o in q.options])
             for q in s.questions]) for s in source.sections])
     exam = Exam(code="exam-" + uuid4().hex, published=False, revision=1, created_by_id=user.id)
     apply_content(db, exam, copied)
