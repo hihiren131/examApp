@@ -45,9 +45,9 @@ The browser calls same-origin /api paths, not a public FastAPI address. The Next
 | subjects | Stable unique code and normalized unique name; description |
 | exams | Unique exam code, duration, publication state, revision, creator |
 | exam_sections | Exam FK and subject FK, ordered section and historical title |
-| exam_questions | Section FK, order, prompt, question type, positive/negative decimal marks, solution |
-| exam_question_options | Question FK, ordered label and correctness flag |
-| exam_attempts | Student/exam unique pair; server start/deadline/submission, status, score, current question |
+| exam_questions | Section FK, order, prompt, question type, positive/negative decimal marks, solution, nullable Gujarati prompt and solution |
+| exam_question_options | Question FK, ordered label, nullable Gujarati label and correctness flag |
+| exam_attempts | Student/exam unique pair; server start/deadline/submission, status, immutable language (en/gu), score, current question |
 | exam_responses | Unique attempt/question; visited/review flags, outcome, marks |
 | exam_response_selections | Response and selected option FK composite key |
 | alembic_version | Applied migration revision |
@@ -67,7 +67,7 @@ erDiagram
     EXAM_QUESTION_OPTIONS ||--o{ EXAM_RESPONSE_SELECTIONS : chosen
 ```
 
-Current migrations: 0001_initial_schema (create/adopt prior schema, roles/subjects/default catalogue); 0002_usernames (optional unique username). Backend upgrades before bootstrap. Standalone SQL is a snapshot, not a migration. Apply new revisions with reviewed data backfills and regenerate the snapshot; back up existing data and never remove volumes to upgrade.
+Current migrations: 0001_initial_schema (create/adopt prior schema, roles/subjects/default catalogue); 0002_usernames (optional unique username); 0003_exam_languages (translation fields, saved language and backfill for the seeded practice exam). Backend upgrades before bootstrap. Standalone SQL is a snapshot, not a migration. Apply new revisions with reviewed data backfills and regenerate the snapshot; back up existing data and never remove volumes to upgrade.
 
 ## API and concurrency
 
