@@ -4,7 +4,7 @@ import logging
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 
-from .main import SessionLocal, User, password_hash
+from .main import COOKIE_SECURE, SessionLocal, User, password_hash
 
 DEMO_USERS = (
     ("admin", "password@1234", "admin"),
@@ -18,6 +18,8 @@ DEMO_USERS = (
 
 def seed_demo_users():
     """Seed each missing account, preserving existing credentials and roles."""
+    if COOKIE_SECURE:
+        raise RuntimeError("Demo credentials cannot be seeded in secure-cookie mode.")
     logger = logging.getLogger(__name__)
     logger.warning("Demo accounts are enabled. Use only in an isolated local development database.")
     with SessionLocal() as db:

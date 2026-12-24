@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from .main import Base, SessionLocal, User, get_db, require_user, verify_origin
+from .database import bounded_int
 
 
 def now_utc():
@@ -181,12 +182,13 @@ def expire_due_attempts():
 
 
 async def deadline_worker():
+    interval = bounded_int("EXAM_EXPIRY_POLL_SECONDS", 2, 1, 60)
     while True:
         try:
             await asyncio.to_thread(expire_due_attempts)
         except Exception:
             logging.getLogger(__name__).exception("Exam expiry job failed; retrying")
-        await asyncio.sleep(2)
+        await asyncio.sleep(interval)
 
 
 def require_student(user: User = Depends(require_user)):
@@ -287,7 +289,7 @@ def list_exams(student: User = Depends(require_student), db: Session = Depends(g
 def start_exam(exam_id: int, data: StartRequest, student: User = Depends(require_student), db: Session = Depends(get_db)):
     if not data.agreed:
         raise HTTPException(422, "Accept the instructions before starting.")
-    exam = db.scalar(select(Exam).where(Exam.id == exam_id, Exam.published.is_(True)).with_for_update())
+    exam = db.scalar(select(Exam).where(Exam.id == exam_id, Exam.published.is_(True)).with_for_update(read=True))
     if not exam:
         raise HTTPException(404, "Exam not available.")
     # Serialize repeated start requests for this student on PostgreSQL.

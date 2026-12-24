@@ -1,0 +1,62 @@
+// Same-origin API gateway. The backend URL exists only on the server.
+import { NextRequest } from "next/server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const roots = new Set(["auth", "admin", "staff", "student", "health", "ready"]);
+
+function jsonError(status: number, detail: string) {
+  return Response.json({ detail }, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+async function proxy(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+  const { path } = await params;
+  if (!path.length || !roots.has(path[0]) || path.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) {
+    return jsonError(404, "API route not found.");
+  }
+
+  try {
+    const backend = new URL(process.env.BACKEND_URL || "http://127.0.0.1:8000");
+    if (!["http:", "https:"].includes(backend.protocol) || backend.username || backend.password ||
+        backend.pathname !== "/" || backend.search || backend.hash) {
+      return jsonError(503, "API service is not configured.");
+    }
+    const target = new URL("/" + path.map(encodeURIComponent).join("/"), backend);
+    target.search = request.nextUrl.search;
+
+    // Forward just the headers the API needs. Never trust forwarded hosts or
+    // substitute the browser's Origin; FastAPI verifies it for mutations.
+    const headers = new Headers();
+    for (const name of ["cookie", "origin", "content-type", "accept"]) {
+      const value = request.headers.get(name);
+      if (value !== null) headers.set(name, value);
+    }
+
+    const upstream = await fetch(target, {
+      method: request.method,
+      headers,
+      body: ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer(),
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(60_000),
+    });
+    // All API routes use exact paths; never follow or relay an upstream redirect.
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return jsonError(502, "Unexpected API redirect.");
+    }
+    const responseHeaders = new Headers({ "Cache-Control": "no-store" });
+    const contentType = upstream.headers.get("content-type");
+    if (contentType) responseHeaders.set("content-type", contentType);
+    for (const cookie of upstream.headers.getSetCookie()) responseHeaders.append("set-cookie", cookie);
+    return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+  } catch (error) {
+    // Do not expose private hostnames or secrets to the browser.
+    console.error("Backend API request failed:", error instanceof Error ? error.name : "unknown error");
+    return jsonError(503, "The exam service is temporarily unavailable. Please retry.");
+  }
+}
+
+export const GET = proxy;
+export const POST = proxy;
+export const PUT = proxy;

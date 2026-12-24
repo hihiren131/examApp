@@ -372,3 +372,27 @@ by design. Turning the flag off prevents future automatic seeding but does not
 delete existing demo accounts. Use a separate database for real users.
 Only the demo seed bypasses the normal 8-character minimum password requirement;
 admin-created accounts still require at least 8 characters.
+
+## Northflank deployment (Sandbox / test environment)
+
+Use the same GitHub branch and keep local Docker Compose unchanged. Northflank
+can host two application services and one PostgreSQL addon in a project,
+subject to the Sandbox limits. See [Northflank deployment guide](DEPLOY_NORTHFLANK.md)
+for step-by-step setup, secret configuration, private networking, health probes,
+and synthetic load testing with 10, 25, 50, and 100 students.
+
+Cloud traffic flows through one public HTTPS Next.js URL: browser API calls go
+to `/api/...`, and a server-side route handler forwards them to the private
+FastAPI service using the runtime `BACKEND_URL`. This avoids cross-site cookies
+and does not require a public backend or database. All authentication and role
+checks remain in FastAPI. The frontend production Docker stage runs a built
+standalone Next.js server; Docker Compose explicitly selects the development
+stage. If running Next.js directly without Docker, it proxies to
+`http://127.0.0.1:8000` by default. Set `BACKEND_URL` at runtime to override it.
+
+The backend accepts managed `postgresql://` and `postgres://` URLs as well as
+explicit `postgresql+psycopg://` URLs; Alembic uses the same normalization.
+For a small test instance, the defaults are five PostgreSQL pool connections,
+no overflow, a 20-second pool timeout, at most 12 admitted API requests, two simultaneous Argon2 operations, and
+a two-second background expiry interval. See the deployment guide for tuning
+and capacity caveats. These are starting values, not a 100-user guarantee.

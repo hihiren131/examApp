@@ -13,6 +13,7 @@ if not previous_secret:
     os.environ["JWT_SECRET"] = "offline-migration-metadata-only-not-a-real-secret"
 try:
     from app.main import Base
+    from app.database import database_url
 finally:
     if not previous_secret:
         os.environ.pop("JWT_SECRET", None)
@@ -37,7 +38,7 @@ else:
     if existing is not None:
         migrate(existing)
     else:
-        engine = create_engine(os.environ["DATABASE_URL"], poolclass=pool.NullPool)
+        engine = create_engine(database_url(), poolclass=pool.NullPool)
         try:
             with engine.begin() as connection:
                 migrate(connection)
