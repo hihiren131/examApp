@@ -84,7 +84,7 @@ DEMO_TRANSLATIONS = [
             "પાટણ",
             "જામનગર"
         ],
-        "Rani ki Vav is located in Patan.", translation=DEMO_TRANSLATIONS[6]
+        "રાણીની વાવ પાટણમાં આવેલી છે."
     ]
 ]
 
@@ -116,7 +116,7 @@ def seed_demo():
                 question(1, "Which festival is commonly associated with garba in Gujarat?", ["Holi", "Navratri", "Diwali", "Eid"],
                          [1], "Garba is traditionally performed during Navratri.", translation=DEMO_TRANSLATIONS[5]),
                 question(2, "In which city of Gujarat is Rani ki Vav located?", ["Rajkot", "Surat", "Patan", "Jamnagar"],
-                         [2], "રાણીની વાવ પાટણમાં આવેલી છે."),
+                         [2], "Rani ki Vav is located in Patan.", translation=DEMO_TRANSLATIONS[6]),
             ]),
         ])
         db.add(exam)
