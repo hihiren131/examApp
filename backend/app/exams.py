@@ -314,31 +314,54 @@ def attempt_state(attempt, db):
 def list_exams(student: User = Depends(require_student), db: Session = Depends(get_db)):
     result = []
     for exam in db.scalars(select(Exam).where(Exam.published.is_(True)).order_by(Exam.id)).all():
-        attempt = db.scalar(select(ExamAttempt).where(
+        attempts = list(db.scalars(select(ExamAttempt).where(
             ExamAttempt.exam_id == exam.id, ExamAttempt.student_id == student.id
-        ).with_for_update())
-        if attempt and expire_if_due(attempt):
+        ).order_by(ExamAttempt.attempt_number.desc()).with_for_update()))
+        latest = attempts[0] if attempts else None
+        if latest and expire_if_due(latest):
             db.commit()
-        result.append(exam_summary(exam, attempt))
+        result.append(exam_summary(exam, latest, len(attempts)))
     return result
+
+
+@router.get("/exams/{exam_id}/attempts")
+def exam_attempt_history(exam_id: int, student: User = Depends(require_student), db: Session = Depends(get_db)):
+    exam = db.scalar(select(Exam).where(Exam.id == exam_id, Exam.published.is_(True)))
+    if not exam:
+        raise HTTPException(404, "Exam not found.")
+    history = list(db.scalars(select(ExamAttempt).where(
+        ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == student.id
+    ).order_by(ExamAttempt.attempt_number.desc()).with_for_update()))
+    for attempt in history:
+        if expire_if_due(attempt):
+            db.commit()
+    return [{"id": a.id, "attempt_number": a.attempt_number, "status": a.status,
+             "score": float(a.score) if a.score is not None else None,
+             "started_at": utc(a.started_at), "submitted_at": utc(a.submitted_at) if a.submitted_at else None,
+             "language": a.language} for a in history]
 
 
 @router.post("/exams/{exam_id}/start", dependencies=[Depends(verify_origin)])
 def start_exam(exam_id: int, data: StartRequest, student: User = Depends(require_student), db: Session = Depends(get_db)):
     if not data.agreed:
         raise HTTPException(422, "Accept the instructions before starting.")
+    # A student row lock serializes starts across browser tabs and processes.
+    db.execute(select(User.id).where(User.id == student.id).with_for_update()).scalar_one()
     exam = db.scalar(select(Exam).where(Exam.id == exam_id, Exam.published.is_(True)).with_for_update(read=True))
     if not exam:
         raise HTTPException(404, "Exam not available.")
-    # Serialize repeated start requests for this student on PostgreSQL.
-    db.execute(select(User.id).where(User.id == student.id).with_for_update()).scalar_one()
-    attempt = db.scalar(select(ExamAttempt).where(
+    previous = db.scalar(select(ExamAttempt).where(
         ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == student.id
-    ).with_for_update())
-    if attempt:
-        if expire_if_due(attempt):
+    ).order_by(ExamAttempt.attempt_number.desc()).with_for_update())
+    if previous:
+        if expire_if_due(previous):
             db.commit()
-        return attempt_state(attempt, db)
+        if previous.status == "in_progress":
+            return attempt_state(previous, db)
+    if exam.exam_type.requires_access:
+        raise HTTPException(403, "This paid exam is locked. Purchases and access grants are not available yet.")
+    if previous and not exam.exam_type.allows_retakes:
+        raise HTTPException(409, "This exam allows only one attempt.")
     qs = questions(exam)
     if data.language == "gu" and not gujarati_ready(exam):
         raise HTTPException(409, "Gujarati translation is not available for this exam.")
@@ -346,8 +369,9 @@ def start_exam(exam_id: int, data: StartRequest, student: User = Depends(require
                      (q.kind == "single" and len(answer_key(q)) != 1) for q in qs):
         raise HTTPException(409, "Exam is not ready.")
     at = now_utc()
-    attempt = ExamAttempt(exam_id=exam.id, student_id=student.id, started_at=at,
-                          deadline_at=at + timedelta(minutes=exam.duration_minutes),
+    attempt = ExamAttempt(exam_id=exam.id, student_id=student.id,
+                          attempt_number=previous.attempt_number + 1 if previous else 1,
+                          started_at=at, deadline_at=at + timedelta(minutes=exam.duration_minutes),
                           status="in_progress", language=data.language, current_question_id=qs[0].id)
     attempt.responses = [ExamResponse(question_id=q.id, visited=(q.id == qs[0].id), marked_for_review=False) for q in qs]
     db.add(attempt)
@@ -355,10 +379,12 @@ def start_exam(exam_id: int, data: StartRequest, student: User = Depends(require
         db.commit()
     except IntegrityError:
         db.rollback()
-        # Unique constraint protects even if simultaneous start requests race.
-        attempt = db.scalar(select(ExamAttempt).where(ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == student.id))
-        if not attempt:
-            raise
+        existing = db.scalar(select(ExamAttempt).where(
+            ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == student.id,
+            ExamAttempt.status == "in_progress").order_by(ExamAttempt.attempt_number.desc()))
+        if existing:
+            return attempt_state(existing, db)
+        raise
     return attempt_state(attempt, db)
 
 
