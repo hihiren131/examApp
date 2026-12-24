@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .main import User, get_db, require_user, verify_origin
-from .exams import Subject, Exam, ExamSection, Question, QuestionOption, ExamAttempt
+from .exams import Subject, Exam, ExamType, ExamSection, Question, QuestionOption, ExamAttempt
 
 DEFAULT_SUBJECTS = (
     ("maths", "Maths"),
@@ -85,6 +85,7 @@ class SectionInput(StrictInput):
 
 
 class ExamInput(StrictInput):
+    exam_type_code: str = Field(default="free", min_length=1, max_length=32)
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=3000)
     duration_minutes: int = Field(ge=1, le=1440)
@@ -147,10 +148,17 @@ def attempt_count(db, exam_id):
     return db.scalar(select(func.count()).select_from(ExamAttempt).where(ExamAttempt.exam_id == exam_id))
 
 
+@router.get("/exam-types")
+def list_exam_types(db: Session = Depends(get_db)):
+    return [{"code": t.code, "name": t.name, "allows_retakes": t.allows_retakes,
+             "requires_access": t.requires_access} for t in db.scalars(select(ExamType).order_by(ExamType.name))]
+
+
 def summary(db, exam):
     questions = [q for s in exam.sections for q in s.questions]
     return {
         "id": exam.id, "title": exam.title, "description": exam.description, "duration_minutes": exam.duration_minutes,
+        "exam_type_code": exam.exam_type_code, "exam_type_name": exam.exam_type.name,
         "published": exam.published, "revision": exam.revision, "question_count": len(questions),
         "section_count": len(exam.sections), "maximum_marks": float(sum(q.positive_marks for q in questions)),
         "attempt_count": attempt_count(db, exam.id),
@@ -187,6 +195,9 @@ def apply_content(db, exam, data):
     subjects = {s.id: s for s in db.scalars(select(Subject).where(Subject.id.in_(ids)))} if ids else {}
     if len(subjects) != len(ids):
         raise HTTPException(422, "Every section must use an existing subject.")
+    if db.get(ExamType, data.exam_type_code) is None:
+        raise HTTPException(422, "Choose an existing exam type.")
+    exam.exam_type_code = data.exam_type_code
     exam.title = data.title
     exam.description = data.description
     exam.duration_minutes = data.duration_minutes
@@ -274,6 +285,7 @@ def duplicate_exam(exam_id: int, user: User = Depends(require_staff), db: Sessio
     source = get_exam(db, exam_id, lock=True)
     # Reuse content, but never copy attempts/results or published state.
     copied = ExamInput(title=(source.title[:193] + " (copy)"), description=source.description,
+                       exam_type_code=source.exam_type_code,
                        duration_minutes=source.duration_minutes, sections=[
         SectionInput(subject_id=s.subject_id, questions=[
             QuestionInput(prompt=q.prompt, prompt_gu=q.prompt_gu, kind=q.kind, positive_marks=q.positive_marks,
