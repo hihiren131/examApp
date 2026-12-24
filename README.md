@@ -1,5 +1,15 @@
 # examApp
 
+## Project documentation
+
+- [Functional requirements](REQUIREMENTS.md) — features and business rules
+- [Technical architecture](ARCHITECTURE.md) — components, PostgreSQL schema and active Railway deployment
+- [Changelog](CHANGELOG.md) — delivered features and verification history
+- [Roadmap](ROADMAP.md) — pending enhancements and testing priorities
+- [Development guidelines](AGENTS.md) — branch policy, security, tests and handoff
+
+**Active hosted test environment:** [examApp on Railway](https://exam-frontend-production-612c1095.up.railway.app). Both application services deploy from `feature/role-based-login`; see the architecture document for details. Initial service readiness and login-screen checks passed; hosted authenticated and capacity testing are pending. Earlier test notes below describe historical development stages.
+
 Simple examination app. The current release provides role-based authentication and account management.
 
 ## Simple Login — Role-Based Web Application

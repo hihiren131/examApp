@@ -1,0 +1,66 @@
+# examApp — Functional requirements
+
+Baseline: 24 December 2026. This document describes the implemented examination MVP unless explicitly marked as planned. Changes to business rules require agreement from the project owner.
+
+## Purpose and users
+
+A web application for conducting online practice examinations, initially for approximately 100 test users, with support for Gujarati and English question text. It is not yet certified for high-stakes examinations or 100 simultaneous live candidates.
+
+| Capability | Admin | Teacher | Student |
+|---|---|---|---|
+| Sign in/out using username or email and selected role | Yes | Yes | Yes |
+| Create/list user accounts | Yes | No | No |
+| View/add/edit subject catalogue | Yes | Yes | No |
+| Create/edit/duplicate/publish exams | Yes | Yes | No |
+| View published exams, attempt and receive own results | No | No | Yes |
+
+There is no public registration. Admin creates accounts and assigns one of the three roles. The server verifies both credentials and stored role. Teachers currently share all staff-managed subjects and exams; teacher ownership restrictions and account management beyond creation/listing are not implemented.
+
+## Subject catalogue
+
+Default subjects (seeded idempotently by migration):
+- Maths
+- History (with special reference to Gujarat)
+- Cultural Heritage (India & Gujarat)
+- Indian Polity, Constitution, Social Justice & International Relations
+- Reasoning & General Mental Ability
+- Indian & Gujarat Economy and Planning
+- Geography (Physical, Indian, and Gujarat)
+- Science, Technology & Environment
+- Current Events
+
+Staff can add, search and edit subjects, including description; names must be unique case-insensitively. Historical section titles are retained when a subject is renamed.
+
+## Exam authoring
+
+1. Staff create a draft with title, optional description and duration in minutes.
+2. Each exam has ordered sections, each referencing a subject; each question inherits that subject. Staff may add/remove/reorder sections and questions.
+3. Each question has a prompt, single-select or multi-select MCQ type, 2–20 distinct options, correct option(s), positive marks, nonnegative wrong-answer deduction (two decimal places) and optional solution/explanation.
+4. Single-select requires exactly one correct option; multi-select supports multiple selections. No typed/free-text answers in this MVP. Total questions and maximum marks are calculated from the question structure. Limits: up to 500 questions and 100 sections.
+5. Staff can save incomplete drafts; publication validates complete questions and nonempty sections. Published exams are visible to students and read-only. An unused published exam can return to draft; after any attempt, duplicate to edit a new exam version. Duplication never copies responses or scores. Concurrent edits must use the latest revision.
+
+## Student exam workflow
+
+- Sign in, view published exams and attempt status (available, in progress, finalized).
+- Review two instruction screens and explicitly agree before starting. Start stores a server UTC deadline; a second start resumes the existing attempt.
+- Display exam title, section navigation, question number/type, positive and negative marks, and persistent countdown. Support single- or multi-select controls.
+- Navigate previous/next or question palette; save answers, clear response, mark/unmark review; visually distinguish not visited, unanswered, answered, review only, and answered for review. Answered marked-for-review questions are graded.
+- Save selections immediately on the server. Refresh/reconnect/sign-out cannot reset the deadline or create a second attempt. One attempt per exam; sections may be revisited freely.
+- Student can submit manually; at time expiry, finalization is automatic even if the browser closes, while the server is running. Late writes are rejected; after downtime overdue attempts finalize on restart. Only persisted pre-deadline choices count.
+- After finalization, show overall score/maximum, correct/incorrect/unattempted totals, accuracy, rank, percentile, section breakdown and solution analysis filtered by all/correct/incorrect/unattempted/review. Never transmit correct answers before finalization.
+
+## Scoring
+
+For each question: exact selected-set match = positive marks; empty set = zero; any nonempty mismatch = negative of configured deduction (including incomplete multi-select). Zero deduction is allowed; total scores may be negative. No partial credit. Accuracy = correct / attempted (zero when no attempt answers). Rank uses competition ranking with ties; percentile is percentage of finalized attempts scoring strictly below the student. Rank/percentile can change as others finish.
+
+## Non-functional requirements
+
+- Responsive interface, readable Gujarati text, keyboard-accessible controls and clear exam status.
+- Server-side authorization, attempt ownership, validation, secure HTTPS cookies in hosted mode, no public backend/database, no answer keys during live attempts.
+- PostgreSQL provides durable user, exam and attempt data. Schema changes via Alembic; preserve existing records and back up before migration.
+- Time is server-authoritative; submissions are idempotent; concurrent attempt transitions are serialized by PostgreSQL row locks.
+- Test with synthetic data before admitting real users. 100 test accounts is a target, not a capacity guarantee.
+
+## Future scope
+
+See [ROADMAP.md](ROADMAP.md). New features such as assignments, subscriptions, retakes, partial grading, question banks, question images, per-section timing and proctoring require explicit business rules before implementation.

@@ -1,0 +1,45 @@
+# examApp — Roadmap
+
+Status as of 24 December 2026. Items below are proposed priorities; no dates, costs, or feature commitments are implied without project-owner approval.
+
+## Completed MVP
+
+- [x] Three roles, admin-only account creation
+- [x] Prefilled subject catalogue and staff subject editing
+- [x] Staff exam builder, draft, publish, duplicate
+- [x] Single/multiple-select MCQs, per-question positive/negative marks
+- [x] Student instructions, timed attempt, autosave, review palette, manual/automatic submission
+- [x] Score, rank, percentile, sections, solution analysis
+- [x] PostgreSQL schema and Alembic migrations, local sample data
+- [x] Docker deployment and Railway initial frontend/API verification
+
+## P0 — Before inviting real test users
+
+- [ ] Authenticated Railway smoke test: create test teacher/student, publish a short exam, verify login permissions, start, refresh/reconnect, save, submit and solution review.
+- [ ] Verify deadline expiry with a closed browser and overdue recovery after a controlled restart in a dedicated test environment.
+- [ ] Verify backup/restore, persistent data on redeploy and secure configuration; document recovery plan.
+- [ ] Validate a realistic hosted load test on a dedicated synthetic database. Run 10, 25, 50 then 100 concurrent students only if prior levels pass; record latency, HTTP failures, memory, CPU, database connection saturation and successful submissions. Use realistic exam size and think times.
+- [ ] Monitor trial credit usage, availability, logs and resource limits. No paid upgrades without owner approval.
+- [ ] Review dependency vulnerabilities, authentication throttling, session revocation, audit logging, error handling and abuse protection before production exposure.
+
+## P1 — Candidate features, pending requirements
+
+- [ ] User editing, password reset/rotation, deactivate/reactivate and account lifecycle.
+- [ ] Teacher ownership/assignment permissions and access policy.
+- [ ] Exam scheduling, exam assignment/batches and publish/unpublish policy.
+- [ ] Retake policy, attempt history and result comparison.
+- [ ] Reusable question bank, import/export or spreadsheet upload, Gujarati/English language workflow, media support.
+- [ ] Extended staff results dashboard, exports, question-level analytics, audit history.
+- [ ] Mobile UI/accessibility improvements based on student feedback.
+
+## P2 — Later product decisions
+
+- [ ] Course/subscription and payment/entitlement management if confirmed.
+- [ ] Optional partial marking, per-section timing/locking, randomized question order, per-question time tracking.
+- [ ] Exam integrity/proctoring requirements, privacy consent and data retention.
+- [ ] Android/iOS applications only if justified after web MVP evaluation.
+- [ ] Production hosting capacity, backup schedule, monitoring/alerts, CI/CD, staging and release process.
+
+## Definition of done
+
+Agree requirements and acceptance criteria; update models/migrations/API/UI and tests as needed; review risks and compatibility; update README and relevant documentation; push to feature/role-based-login and verify hosted deployment. Record incomplete verification honestly. Do not call a feature done solely because a build succeeds.

@@ -1,0 +1,101 @@
+# examApp — Technical architecture
+
+Baseline: 24 December 2026. Deployed application code baseline: commit 2a67d6a. See [README.md](README.md) for local setup and detailed API contracts.
+
+## Stack and topology
+
+- Frontend: Next.js App Router, React, TypeScript, Node.js 22 Docker build. Production standalone server on port 3000; development stage for Docker Compose.
+- Backend: Python 3.12, FastAPI, Uvicorn, Pydantic, SQLAlchemy, psycopg 3, Alembic, Argon2 and JWT-based signed session cookies. Port 8000.
+- Database: PostgreSQL. Hosted on Railway in a persistent private service; local Compose has its own database volume.
+
+```mermaid
+flowchart LR
+    B[Browser] -->|Public HTTPS| F[Next.js frontend]
+    F -->|Private HTTP / server-side API proxy| A[FastAPI backend]
+    A -->|Private PostgreSQL connection| D[(PostgreSQL)]
+    A --> W[Deadline worker]
+    W --> D
+```
+
+The browser calls same-origin /api paths, not a public FastAPI address. The Next.js route handler forwards allowed routes, cookies and origin, does not follow upstream redirects, and keeps backend host/credentials server-side. Backend checks origin on mutations and database role for authorization. Secure-mode session cookie is Secure, HttpOnly and SameSite=Lax. Logout clears the cookie; copied tokens are not revoked.
+
+## Repository layout
+
+| Location | Responsibility |
+|---|---|
+| frontend/app/page.tsx | Login, role routing, admin account dashboard |
+| frontend/app/components/StudentExams.tsx | Student exam listing, instructions, attempt, results |
+| frontend/app/components/StaffDashboard.tsx | Subject and exam authoring |
+| frontend/app/api/[...path]/route.ts | Same-origin gateway |
+| frontend/Dockerfile | Development and production build |
+| backend/app/ | API, authentication, exam and staff business logic, database, seeds |
+| backend/migrations/ and backend/alembic.ini | Versioned migration scripts/configuration |
+| backend/tests/ | API, migration, authorization and exam tests |
+| backend/Dockerfile | Runtime container |
+| database/schema.sql | Fresh-install PostgreSQL DDL snapshot (not upgrade script) |
+| scripts/load_test.py | Synthetic hosted/local exam workflow |
+| docker-compose.yml / .env.example | Local development |
+| DEPLOY_NORTHFLANK.md | Alternative hosting guide (not active deployment) |
+
+## Database model
+
+| Table | Relationships / purpose |
+|---|---|
+| users | Unique email, optional unique username; password hash and role |
+| subjects | Stable unique code and normalized unique name; description |
+| exams | Unique exam code, duration, publication state, revision, creator |
+| exam_sections | Exam FK and subject FK, ordered section and historical title |
+| exam_questions | Section FK, order, prompt, question type, positive/negative decimal marks, solution |
+| exam_question_options | Question FK, ordered label and correctness flag |
+| exam_attempts | Student/exam unique pair; server start/deadline/submission, status, score, current question |
+| exam_responses | Unique attempt/question; visited/review flags, outcome, marks |
+| exam_response_selections | Response and selected option FK composite key |
+| alembic_version | Applied migration revision |
+
+```mermaid
+erDiagram
+    USERS ||--o{ EXAM_ATTEMPTS : takes
+    USERS ||--o{ EXAMS : creates
+    SUBJECTS ||--o{ EXAM_SECTIONS : categorizes
+    EXAMS ||--o{ EXAM_SECTIONS : includes
+    EXAM_SECTIONS ||--o{ EXAM_QUESTIONS : contains
+    EXAM_QUESTIONS ||--o{ EXAM_QUESTION_OPTIONS : offers
+    EXAMS ||--o{ EXAM_ATTEMPTS : attempted
+    EXAM_ATTEMPTS ||--o{ EXAM_RESPONSES : saves
+    EXAM_QUESTIONS ||--o{ EXAM_RESPONSES : answered
+    EXAM_RESPONSES ||--o{ EXAM_RESPONSE_SELECTIONS : selects
+    EXAM_QUESTION_OPTIONS ||--o{ EXAM_RESPONSE_SELECTIONS : chosen
+```
+
+Current migrations: 0001_initial_schema (create/adopt prior schema, roles/subjects/default catalogue); 0002_usernames (optional unique username). Backend upgrades before bootstrap. Standalone SQL is a snapshot, not a migration. Apply new revisions with reviewed data backfills and regenerate the snapshot; back up existing data and never remove volumes to upgrade.
+
+## API and concurrency
+
+- /auth/login, /auth/me, /auth/logout: authentication and session.
+- /admin/users: admin-only list/create.
+- /staff/subjects and /staff/exams: staff-only catalogue, draft, revision, publish, return to draft, duplicate.
+- /student/exams and /student/attempts: student-only listing, start/resume, response and submission, results scoped to owner.
+- /health and /ready: liveness and database readiness; frontend /healthz.
+
+Exam start and staff publication transitions lock the same exam row; attempt writes and finalization serialize on attempt locks. The backend stores deadlines in UTC, and checks them synchronously before accepting updates, with a periodic worker to catch up on expired attempts. API admission control, bounded database pool and bounded Argon2 work reduce overload. The served exam state must not include correctness flags until finalization.
+
+## Active deployment — Railway (test)
+
+Project: peaceful-adventure, production environment. Both app services deploy GitHub hihiren131/examApp from feature/role-based-login on pushes. No app service deploys from main.
+
+| Service | Root | Dockerfile (relative to root) | Port/access | Health |
+|---|---|---|---|---|
+| exam-frontend | /frontend | Dockerfile | 3000 public | /healthz |
+| exam-backend | /backend | Dockerfile | 8000 private | /ready |
+| Postgres | Railway PostgreSQL image | managed template | 5432 private | Railway service status |
+
+Public URL: https://exam-frontend-production-612c1095.up.railway.app
+
+Railway runtime environment variable names (not real secrets):
+- Frontend: PORT=3000; BACKEND_URL points to the private backend host and port 8000.
+- Backend: PORT=8000; DATABASE_URL references Postgres.DATABASE_URL; JWT_SECRET, ADMIN_EMAIL, ADMIN_USERNAME, ADMIN_PASSWORD, FRONTEND_ORIGIN (exact public HTTPS origin), COOKIE_SECURE=true, SEED_DEMO_USERS=false, SEED_DEMO_EXAM=true.
+- Current test tuning: DB_POOL_SIZE=3, DB_MAX_OVERFLOW=0, DB_POOL_TIMEOUT=20, API_MAX_IN_FLIGHT=8, AUTH_HASH_CONCURRENCY=1, EXAM_EXPIRY_POLL_SECONDS=2.
+
+Admin bootstrap occurs only when no administrator exists. Retrieve the unique password in Railway backend Variables; do not store it in Git. Changing bootstrap password does not reset an existing user. PostgreSQL volume preserves records across redeployments. The Railway trial allowance is limited; check usage before testing and don't upgrade plans without approval.
+
+On initial deployment all three services reached SUCCESS; public /api/ready returned HTTP 200 and a browser check confirmed all three login choices. Authenticated hosted exam workflow, hosting load/capacity, backup restore and production hardening are pending. See [ROADMAP.md](ROADMAP.md).

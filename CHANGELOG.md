@@ -1,0 +1,45 @@
+# examApp — Changelog
+
+Log of delivered capabilities, not a formal version release schedule. Historical entries are grouped by feature rather than inventing release numbers or dates.
+
+## Unreleased
+
+- Keep this section updated as new changes are implemented and tested.
+
+## 2026-12-24 — Project documentation
+
+- Added requirements, architecture, changelog, roadmap and development/agent guidelines.
+- Indexed documentation from README.
+- Documentation-only change; no runtime code or database schema changes.
+
+## 2026-12-24 — Railway test deployment
+
+- Replaced initial failed root build with separate Next.js and FastAPI services from feature/role-based-login, plus private persistent PostgreSQL.
+- Configured service-specific Docker roots, HTTPS frontend, runtime private API gateway, database URL reference, health checks and unique admin bootstrap credentials. Public demo users disabled.
+- Initial deployment from 2a67d6a: all three services SUCCESS; public /api/ready HTTP 200; browser verification of role selection passed.
+- Hosted authenticated workflow and load test remain pending. No paid plan was selected.
+
+## Earlier MVP changes (through commit 2a67d6a)
+
+### Deployment and capacity preparation
+- Production standalone Next.js Docker image and same-origin API gateway; private backend/database architecture.
+- Managed PostgreSQL URL normalization, secure-cookie mode, readiness endpoints, bounded pool and async API admission control.
+- Northflank guide and synthetic exam load-test script. Local PostgreSQL short test completed 100/100 students with two questions; this is not proof of Railway capacity.
+
+### Database and seed data
+- Alembic baseline plus optional unique usernames migration; generated fresh-install SQL schema.
+- Idempotent default subjects, administrator bootstrap, optional local-only demo users and original practice exam.
+
+### Staff authoring
+- Admin/teacher subject dashboard, shared exam builder, single/multi-select question options, per-question marks and deductions, draft editing, publishing, revision conflict handling and duplication.
+- Preserved historical exam content and scores when subjects change.
+
+### Student examination
+- Published exam list, instructions and acknowledgment, timer/deadline, response persistence, section/question palette, review marks, clear response, submission/expiry.
+- Server-side scoring, result overview/sectional summary, rank/percentile, solution filters.
+
+### Authentication
+- Next.js, FastAPI and PostgreSQL starter; Admin, Teacher, Student sign-in, admin-only account list and creation.
+- Hashed passwords, signed HttpOnly cookie, server-side permissions.
+
+For precise commit history use GitHub's commits view; for open work see [ROADMAP.md](ROADMAP.md).
