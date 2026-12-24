@@ -4,6 +4,11 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Added a database-backed exam-type catalogue (`free` and `paid`) with policy flags; staff select type when authoring or duplicating an exam. Existing exams default to Free.
+- Free exams now allow repeat attempts after finalization, preserving each prior attempt, answers, deadlines and results. Added student attempt-history API and UI.
+- Paid exams are explicitly locked (no payment or entitlement integration yet), preventing unauthorized free access; active attempts still resume as before.
+- Alembic 0004 replaces the old one-attempt uniqueness with numbered history and a partial index preventing concurrent active attempts.
+
 - Redesigned the student question navigator to show all questions in the current section using green (answered), red (visited unanswered), purple (review), purple with green badge (answered and review), and gray (unvisited). Added live status counts, a blue section bar, a responsive seven-column grid, and an active-question indicator. Exam submission remains exam-wide.
 
 - Added student language choice at exam instructions, stored per attempt, with localized question/option/solution API responses.
