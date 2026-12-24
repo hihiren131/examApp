@@ -23,7 +23,7 @@ def render_schema() -> str:
         os.environ["JWT_SECRET"] = "offline-schema-export-only-not-for-login"
         from app.main import Base
         from app.authoring import DEFAULT_SUBJECTS, name_key
-        from app.exams import Subject
+        from app.exams import Subject, ExamType
     finally:
         for key, value in old.items():
             if value is None:
@@ -47,6 +47,17 @@ def render_schema() -> str:
         for index in sorted(table.indexes, key=lambda i: i.name):
             statements.append(str(CreateIndex(index).compile(dialect=dialect)).strip() + ";")
         statements.append("")
+
+    statements.append("-- Built-in exam type policies.")
+    for code, name, allows_retakes, requires_access in (
+        ("free", "Free", True, False),
+        ("paid", "Paid", False, True),
+    ):
+        seed = ExamType.__table__.insert().values(
+            code=code, name=name, allows_retakes=allows_retakes, requires_access=requires_access
+        )
+        statements.append(str(seed.compile(dialect=dialect, compile_kwargs={"literal_binds": True})) + ";")
+    statements.append("")
 
     # Seed only public reference data. Admin/bootstrap and optional sample exam
     # are still created by the backend with the configured environment.
