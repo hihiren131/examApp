@@ -91,7 +91,6 @@ def upgrade():
     op.add_column("exam_questions", sa.Column("explanation_gu", sa.Text(), nullable=True))
     op.add_column("exam_question_options", sa.Column("label_gu", sa.Text(), nullable=True))
     op.add_column("exam_attempts", sa.Column("language", sa.String(2), nullable=False, server_default="en"))
-    op.create_check_constraint("attempt_valid_language", "exam_attempts", "language IN ('en', 'gu')") if op.get_bind().dialect.name != "sqlite" else None
 
     bind = op.get_bind()
     # Select only the known seeded practice exam, preserving all other exams.
