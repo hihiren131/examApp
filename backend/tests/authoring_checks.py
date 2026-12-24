@@ -55,6 +55,12 @@ def check_authoring(test, app, admin):
         wrong=q();wrong["options"][1]["is_correct"]=True
         test.assertEqual(teacher.post("/staff/exams",json={**data,"sections":[{"subject_id":maths["id"],"questions":[wrong]}]}).status_code,422)
         test.assertEqual(teacher.post("/staff/exams",json={**data,"sections":[data["sections"][0],data["sections"][0]]}).status_code,422)
+        bilingual=q()
+        bilingual["prompt_gu"]="સાચો વિકલ્પ પસંદ કરો."
+        bilingual["explanation_gu"]="ઉદાહરણ ઉકેલ"
+        bilingual["options"]=[{**o,"label_gu":t} for o,t in zip(bilingual["options"],["અલ્ફા","બીટા","ગામા"])]
+        incomplete={**bilingual, "options":[{**bilingual["options"][0],"label_gu":None}, *bilingual["options"][1:]]}
+        test.assertEqual(teacher.post("/staff/exams",json={**data,"sections":[{"subject_id":maths["id"],"questions":[incomplete]}]}).status_code,422)
         made=teacher.post("/staff/exams",json=data)
         test.assertEqual(made.status_code,201,made.text)
         draft=made.json(); eid=draft["id"]; path=f"/staff/exams/{eid}"
@@ -68,12 +74,14 @@ def check_authoring(test, app, admin):
         test.assertEqual(admin.get(path).json()["sections"][0]["questions"][0]["options"][0]["is_correct"],True)
         edited={**data,"title":"Staff mock revised","duration_minutes":45,"revision":draft["revision"]}
         edited["sections"]=[{"subject_id":computer["id"],"questions":[q("multiple","3.5","0.75")]},
-                            {"subject_id":maths["id"],"questions":[q()]}]
+                            {"subject_id":maths["id"],"questions":[bilingual]}]
         update=admin.put(path,json=edited)
         test.assertEqual(update.status_code,200,update.text)
         updated=update.json()
         test.assertEqual(updated["maximum_marks"],4.5)
         test.assertEqual(updated["sections"][0]["title"],"Computer Applications")
+        test.assertEqual(updated["sections"][1]["questions"][0]["prompt_gu"],"સાચો વિકલ્પ પસંદ કરો.")
+        test.assertEqual(updated["sections"][1]["questions"][0]["options"][0]["label_gu"],"અલ્ફા")
         test.assertEqual(teacher.put(path,json=edited).status_code,409) # stale revision
         test.assertEqual(student.post(path+"/publish",json={"revision":updated["revision"]}).status_code,403)
         pub=teacher.post(path+"/publish",json={"revision":updated["revision"]})
@@ -81,6 +89,7 @@ def check_authoring(test, app, admin):
         published=pub.json()
         test.assertTrue(published["published"])
         test.assertIn(eid,[e["id"] for e in student.get("/student/exams").json()])
+        test.assertEqual(next(e for e in student.get("/student/exams").json() if e["id"]==eid)["available_languages"],["en"])
         test.assertEqual(admin.put(path,json={**edited,"revision":published["revision"]}).status_code,409)
         reverted=admin.post(path+"/return-to-draft",json={"revision":published["revision"]}).json()
         test.assertFalse(reverted["published"])
@@ -100,6 +109,7 @@ def check_authoring(test, app, admin):
         test.assertFalse(copied.json()["published"])
         test.assertEqual(copied.json()["attempt_count"],0)
         test.assertEqual(copied.json()["question_count"],2)
+        test.assertEqual(copied.json()["sections"][1]["questions"][0]["explanation_gu"],"ઉદાહરણ ઉકેલ")
         test.assertEqual(copied.json()["sections"][0]["title"],"Computing")
         answer=student.post(f"/student/attempts/{attempt['id']}/response",json={"question_id":question["id"],"selected_option_ids":[question["options"][0]["id"],question["options"][1]["id"]]})
         test.assertEqual(answer.status_code,200)
