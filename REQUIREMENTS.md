@@ -33,7 +33,7 @@ Staff can add, search and edit subjects, including description; names must be un
 
 ## Exam authoring
 
-1. Staff create a draft with title, optional description and duration in minutes.
+1. Staff create a draft with title, optional description, exam type (Free or Paid) and duration in minutes. Types live in a database-backed policy catalogue so further categories can be added without changing the exam model.
 2. Each exam has ordered sections, each referencing a subject; each question inherits that subject. Staff may add/remove/reorder sections and questions.
 3. Each question has an English prompt and may additionally have a Gujarati prompt, Gujarati option labels and Gujarati explanation. A Gujarati question is usable only when its prompt and every option are translated. Each question has a prompt, single-select or multi-select MCQ type, 2–20 distinct options, correct option(s), positive marks, nonnegative wrong-answer deduction (two decimal places) and optional solution/explanation.
 4. Single-select requires exactly one correct option; multi-select supports multiple selections. No typed/free-text answers in this MVP. Total questions and maximum marks are calculated from the question structure. Limits: up to 500 questions and 100 sections.
@@ -41,17 +41,17 @@ Staff can add, search and edit subjects, including description; names must be un
 
 ## Student exam workflow
 
-- Sign in, view published exams and attempt status (available, in progress, finalized).
+- Sign in, view published exams and attempt status (available, in progress, finalized). Free exams may be taken again after the previous attempt has been finalized. An active attempt must always be resumed, never duplicated. Paid exams are visible but locked until purchasing/access entitlement rules are implemented.
 - Review two instruction screens, choose English or Gujarati question language (when complete Gujarati translations are available), and explicitly agree before starting. The choice is saved on the attempt and cannot change on resume; older attempts default to English. Start stores a server UTC deadline; a second start resumes the existing attempt.
 - Display exam title, section navigation, question number/type, positive and negative marks, and persistent countdown. Support single- or multi-select controls.
 - Navigate previous/next or question palette; save answers, clear response, mark/unmark review; visually distinguish not visited, unanswered, answered, review only, and answered for review. Answered marked-for-review questions are graded.
-- Save selections immediately on the server. Refresh/reconnect/sign-out cannot reset the deadline or create a second attempt. One attempt per exam; sections may be revisited freely.
+- Save selections immediately on the server. Refresh/reconnect/sign-out cannot reset the deadline or create an additional concurrent attempt. Free exams allow sequential attempts with independent start/deadline, responses, score and result; historical attempts remain reviewable. Other types follow the policy catalogue.
 - Student can submit manually; at time expiry, finalization is automatic even if the browser closes, while the server is running. Late writes are rejected; after downtime overdue attempts finalize on restart. Only persisted pre-deadline choices count.
 - After finalization, show overall score/maximum, correct/incorrect/unattempted totals, accuracy, rank, percentile, section breakdown and solution analysis filtered by all/correct/incorrect/unattempted/review. Never transmit correct answers before finalization.
 
 ## Scoring
 
-For each question: exact selected-set match = positive marks; empty set = zero; any nonempty mismatch = negative of configured deduction (including incomplete multi-select). Zero deduction is allowed; total scores may be negative. No partial credit. Accuracy = correct / attempted (zero when no attempt answers). Rank uses competition ranking with ties; percentile is percentage of finalized attempts scoring strictly below the student. Rank/percentile can change as others finish.
+For each question: exact selected-set match = positive marks; empty set = zero; any nonempty mismatch = negative of configured deduction (including incomplete multi-select). Zero deduction is allowed; total scores may be negative. No partial credit. Accuracy = correct / attempted (zero when no attempt answers). Rank uses competition ranking with ties; percentile is percentage of finalized attempts scoring strictly below the attempt (free retakes are counted as distinct attempts). Rank/percentile can change as others finish.
 
 ## Non-functional requirements
 
