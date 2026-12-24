@@ -64,3 +64,5 @@ For each question: exact selected-set match = positive marks; empty set = zero; 
 ## Future scope
 
 See [ROADMAP.md](ROADMAP.md). New features such as assignments, subscriptions, retakes, partial grading, question banks, question images, per-section timing and proctoring require explicit business rules before implementation.
+
+- Active student exam uses a compact full-window test layout, with blue section tabs, plain answer controls, bottom navigation and an exam-wide status palette; narrow screens stack the panels.

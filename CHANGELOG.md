@@ -4,6 +4,8 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Restyled the active student exam to match the reference test interface: full-window layout, compact blue tabs, plain answer options, bottom controls and a light-blue exam-wide navigator.
+
 - Question navigator now displays all exam questions with continuous numbering across sections; selecting a question activates its section while preserving status colours and saved answers.
 
 - Added a database-backed exam-type catalogue (`free` and `paid`) with policy flags; staff select type when authoring or duplicating an exam. Existing exams default to Free.

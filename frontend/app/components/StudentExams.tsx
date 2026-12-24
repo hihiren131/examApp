@@ -133,7 +133,7 @@ export default function StudentExams() {
   const [confirm,setConfirm]=useState(false);
   const [showRules,setShowRules]=useState(false);
   const [showPalette,setShowPalette]=useState(true);
-  const [fontSize,setFontSize]=useState(18);
+  const [fontSize,setFontSize]=useState(15);
   const [history,setHistory]=useState<{examId:number;items:AttemptSummary[]}|null>(null);
 
   const receive=useCallback((value:Attempt)=>{
@@ -213,32 +213,32 @@ export default function StudentExams() {
       });
     }
     return <div className="exam-workspace">
-      <div className="exam-top"><div><h1>{attempt.title}</h1><span className="exam-muted">{count} / {all.length} answered · {attempt.language==="gu"?"ગુજરાતી":"English"}</span></div><div className="exam-timer-group"><button className="secondary" onClick={()=>setShowRules(v=>!v)}>{showRules?"Hide instructions":"Instructions"}</button><div className={`exam-timer ${remaining<=60?"urgent":""}`}><small>TIME REMAINING</small><strong>{clock(remaining)}</strong></div></div></div>
+      <div className="exam-top"><div><h1>{attempt.title}</h1><span className="exam-muted">{count} / {all.length} answered · {attempt.language==="gu"?"ગુજરાતી":"English"}</span></div><div className="exam-timer-group"><button className="secondary" onClick={()=>setShowRules(v=>!v)}>{showRules?"Hide instructions":"View Instructions"}</button><div className={`exam-timer ${remaining<=60?"urgent":""}`}><small>Time Left:</small><strong>{clock(remaining)}</strong></div></div></div>
       <div className="exam-progress" role="progressbar" aria-valuenow={count} aria-valuemin={0} aria-valuemax={all.length} aria-label="Questions answered"><span style={{width:`${100*count/all.length}%`}}/></div>
       {showRules&&<div className="exam-surface"><Rules exam={{duration_minutes:Math.round((Date.parse(attempt.deadline_at)-Date.parse(attempt.started_at))/60000),question_count:all.length,maximum_marks:attempt.maximum_marks}} step={1}/></div>}
-      <nav className="exam-tabs" aria-label="Exam sections">{attempt.sections.map(s=><button key={s.id} disabled={disabled||!s.questions.length} className={s.id===section.id?"active":""} aria-pressed={s.id===section.id} onClick={()=>void update(s.questions[0].id)}>{s.title} <small>{s.questions.filter(x=>x.selected_option_ids.length).length}/{s.questions.length}</small></button>)}</nav>
+      <nav className="exam-tabs" aria-label="Exam sections">{attempt.sections.map(s=><button key={s.id} disabled={disabled||!s.questions.length} className={s.id===section.id?"active":""} aria-pressed={s.id===section.id} onClick={()=>void update(s.questions[0].id)}>{s.title}</button>)}</nav>
       {message&&<p className="message" role="alert">{message}</p>}
       {remaining===0&&<p className="exam-expired" role="status">Time is up. Retrieving your submission… <button className="exam-link" disabled={busy} onClick={()=>void action(()=>api<Attempt>(`/student/attempts/${attempt.id}`))}>Refresh result</button></p>}
       <div className={`exam-layout ${showPalette?"":"palette-hidden"}`}>
         <section className="exam-surface question-card">
-          <div className="question-meta"><span className="exam-pill">{q.kind==="single"?"Single answer":"Multiple answers"}</span><span className="marks-positive">+{number(q.positive_marks)}</span><span className="marks-negative">−{number(q.negative_marks)}</span><div className="font-controls"><button aria-label="Decrease text size" disabled={fontSize<=15} onClick={()=>setFontSize(s=>s-1)}>A−</button><button aria-label="Increase text size" disabled={fontSize>=25} onClick={()=>setFontSize(s=>s+1)}>A+</button></div></div>
-          <p className="exam-muted">Question {index+1} of {all.length}</p>
+          <div className="question-meta"><span className="exam-pill">Question Type: {q.kind==="single"?"MCQ":"Multiple answers"}</span><span className="marks-positive">Marks for correct answer: {number(q.positive_marks)}</span><span className="marks-negative">Negative: {number(q.negative_marks)}</span><div className="font-controls"><button aria-label="Decrease text size" disabled={fontSize<=12} onClick={()=>setFontSize(s=>s-1)}>A−</button><button aria-label="Increase text size" disabled={fontSize>=25} onClick={()=>setFontSize(s=>s+1)}>A+</button></div></div>
+          <p className="exam-muted">Question No. : {index+1}</p>
           <h2 className="question-prompt" style={{fontSize}}>{q.prompt}</h2>
-          <p className="exam-muted">{q.kind==="single"?"Choose one option.":"Choose all correct options."}</p>
-          <div className="answer-list" style={{fontSize}}>{q.options.map((o,i)=>{
+          {q.kind==="multiple"&&<p className="exam-muted">Choose all correct options.</p>}
+          <div className="answer-list" style={{fontSize}}>{q.options.map(o=>{
             const checked=q.selected_option_ids.includes(o.id);
             return <label key={o.id} className={`exam-option ${checked?"selected":""}`}>
               <input type={q.kind==="single"?"radio":"checkbox"} name={`question-${q.id}`} checked={checked} disabled={disabled} onChange={()=>{
                 const ids=q.kind==="single"?[o.id]:checked?q.selected_option_ids.filter(x=>x!==o.id):[...q.selected_option_ids,o.id];
                 void update(q.id,{selected_option_ids:ids});
-              }}/><span className="option-letter">{String.fromCharCode(65+i)}</span><span>{o.label}</span>
+              }}/><span>{o.label}</span>
             </label>;
           })}</div>
           <div className="exam-save-status" role="status">{busy?"Saving…":remaining===0?"Time limit reached":q.selected_option_ids.length?"Answer saved":"No answer saved"}{q.marked_for_review?" · Marked for review":""}</div>
-          <div className="exam-actions"><button className="secondary" disabled={disabled} onClick={()=>void navigateMark()}>Flag &amp; next</button><button className="secondary" disabled={disabled||(!q.selected_option_ids.length)} onClick={()=>void update(q.id,{selected_option_ids:[]})}>Clear answer</button>{q.marked_for_review&&<button className="exam-link" disabled={disabled} onClick={()=>void update(q.id,{marked_for_review:false})}>Remove flag</button>}<span className="exam-spacer"/><button className="secondary" disabled={disabled||index===0} onClick={()=>void update(all[index-1].id)}>Previous</button><button className="primary" disabled={disabled||!next} onClick={()=>next&&void update(next.id)}>Save &amp; next</button></div>
+          <div className="exam-actions"><button className="secondary" disabled={disabled} onClick={()=>void navigateMark()}>Mark for Review &amp; Next</button><button className="secondary" disabled={disabled||(!q.selected_option_ids.length)} onClick={()=>void update(q.id,{selected_option_ids:[]})}>Clear Response</button>{q.marked_for_review&&<button className="exam-link" disabled={disabled} onClick={()=>void update(q.id,{marked_for_review:false})}>Remove flag</button>}<span className="exam-spacer"/><button className="secondary" disabled={disabled||index===0} onClick={()=>void update(all[index-1].id)}>Previous Question</button><button className="primary" disabled={disabled||!next} onClick={()=>next&&void update(next.id)}>Save &amp; Next</button></div>
         </section>
         {showPalette&&<aside className="exam-surface exam-palette" aria-label="Question navigator">
-        <div className="exam-heading"><h2>Question navigator</h2><button className="exam-link" onClick={()=>setShowPalette(false)}>Hide</button></div>
+        <button className="palette-toggle" aria-label="Hide question navigator" onClick={()=>setShowPalette(false)}>›</button>
         <Legend questions={all}/>
         <h3 className="palette-section-title">All questions</h3>
         <div className="question-grid" aria-label="All exam questions">
@@ -257,8 +257,8 @@ export default function StudentExams() {
             </button>;
           })}
         </div>
-        <button className="primary submit-exam" disabled={disabled} onClick={()=>setConfirm(true)}>Submit exam</button>
-        <p className="exam-muted">This submits the entire exam. You can revisit any section before submission.</p>
+        <button className="primary submit-exam" disabled={disabled} onClick={()=>setConfirm(true)}>Submit Test</button>
+        
       </aside>}
       </div>
       {!showPalette&&<div className="exam-actions"><button className="secondary" onClick={()=>setShowPalette(true)}>Show question navigator</button><button className="primary" disabled={disabled} onClick={()=>setConfirm(true)}>Submit exam</button></div>}
