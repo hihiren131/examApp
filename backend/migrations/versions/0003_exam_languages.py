@@ -82,7 +82,7 @@ DEMO_TRANSLATIONS = [
             "પાટણ",
             "જામનગર"
         ],
-        "Rani ki Vav is located in Patan.", translation=DEMO_TRANSLATIONS[6]
+        "રાણીની વાવ પાટણમાં આવેલી છે."
     ]
 ]
 
