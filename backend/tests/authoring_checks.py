@@ -21,6 +21,11 @@ def check_authoring(test, app, admin):
         test.assertEqual(student.get("/staff/exams").status_code, 403)
         test.assertEqual(teacher.get("/admin/users").status_code, 403)
 
+        types = teacher.get("/staff/exam-types").json()
+        test.assertEqual({t["code"] for t in types}, {"free", "paid"})
+        test.assertTrue(next(t for t in types if t["code"] == "free")["allows_retakes"])
+        test.assertTrue(next(t for t in types if t["code"] == "paid")["requires_access"])
+        test.assertEqual(student.get("/staff/exam-types").status_code, 403)
         subjects = teacher.get("/staff/subjects").json()
         test.assertEqual([s["name"] for s in subjects], [name for _,name in DEFAULT_SUBJECTS])
         maths = subjects[0]
@@ -65,6 +70,7 @@ def check_authoring(test, app, admin):
         test.assertEqual(made.status_code,201,made.text)
         draft=made.json(); eid=draft["id"]; path=f"/staff/exams/{eid}"
         test.assertFalse(draft["published"])
+        test.assertEqual(draft["exam_type_code"], "free")
         test.assertEqual(draft["question_count"],2)
         test.assertEqual(draft["maximum_marks"],3)
         test.assertEqual(draft["sections"][0]["title"],"Mathematics")
@@ -111,6 +117,20 @@ def check_authoring(test, app, admin):
         test.assertEqual(copied.json()["question_count"],2)
         test.assertEqual(copied.json()["sections"][1]["questions"][0]["explanation_gu"],"ઉદાહરણ ઉકેલ")
         test.assertEqual(copied.json()["sections"][0]["title"],"Computing")
+        # A published paid exam is visible but cannot be attempted without access.
+        paid_data={**data,"title":"Paid mock","exam_type_code":"paid"}
+        paid=teacher.post("/staff/exams",json=paid_data)
+        test.assertEqual(paid.status_code,201,paid.text)
+        paid_id=paid.json()["id"]
+        test.assertEqual(teacher.post(f"/staff/exams/{paid_id}/publish",
+            json={"revision":paid.json()["revision"]}).status_code,200)
+        paid_listing=next(e for e in student.get("/student/exams").json() if e["id"]==paid_id)
+        test.assertTrue(paid_listing["requires_access"])
+        test.assertFalse(paid_listing["allows_retakes"])
+        test.assertEqual(student.post(f"/student/exams/{paid_id}/start",json={"agreed":True}).status_code,403)
+        test.assertEqual(student.get(f"/student/exams/{paid_id}/attempts").json(),[])
+        invalid_type={**data,"exam_type_code":"unknown"}
+        test.assertEqual(teacher.post("/staff/exams",json=invalid_type).status_code,422)
         answer=student.post(f"/student/attempts/{attempt['id']}/response",json={"question_id":question["id"],"selected_option_ids":[question["options"][0]["id"],question["options"][1]["id"]]})
         test.assertEqual(answer.status_code,200)
         test.assertEqual(student.post(f"/student/attempts/{attempt['id']}/submit").json()["score"],3.5)
