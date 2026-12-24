@@ -1,0 +1,367 @@
+"""Exam persistence, student-only API and deadline enforcement."""
+import asyncio
+import logging
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
+
+from .main import Base, SessionLocal, User, get_db, require_user, verify_origin
+from .database import bounded_int
+
+
+def now_utc():
+    return datetime.now(timezone.utc)
+
+
+def utc(value):
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+class Subject(Base):
+    __tablename__ = "subjects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(150))
+    name_key: Mapped[str] = mapped_column(String(300), unique=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+
+
+class Exam(Base):
+    __tablename__ = "exams"
+    __table_args__ = (CheckConstraint("duration_minutes > 0", name="exam_positive_duration"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(80), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    duration_minutes: Mapped[int] = mapped_column(Integer)
+    published: Mapped[bool] = mapped_column(Boolean, default=False)
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    sections: Mapped[list["ExamSection"]] = relationship(order_by="ExamSection.position", cascade="all, delete-orphan")
+
+
+class ExamSection(Base):
+    __tablename__ = "exam_sections"
+    __table_args__ = (UniqueConstraint("exam_id", "position"), CheckConstraint("position > 0"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), index=True)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id"), index=True)
+    title: Mapped[str] = mapped_column(String(150))
+    position: Mapped[int] = mapped_column(Integer)
+    questions: Mapped[list["Question"]] = relationship(order_by="Question.position", cascade="all, delete-orphan")
+
+
+class Question(Base):
+    __tablename__ = "exam_questions"
+    __table_args__ = (
+        UniqueConstraint("section_id", "position"),
+        CheckConstraint("position > 0"),
+        CheckConstraint("kind IN ('single', 'multiple')"),
+        CheckConstraint("positive_marks > 0 AND negative_marks >= 0"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    section_id: Mapped[int] = mapped_column(ForeignKey("exam_sections.id"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    prompt: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(12))
+    positive_marks: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("1"))
+    negative_marks: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0"))
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    options: Mapped[list["QuestionOption"]] = relationship(order_by="QuestionOption.position", cascade="all, delete-orphan")
+
+
+class QuestionOption(Base):
+    __tablename__ = "exam_question_options"
+    __table_args__ = (UniqueConstraint("question_id", "position"), CheckConstraint("position > 0"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("exam_questions.id"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(Text)
+    is_correct: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ExamAttempt(Base):
+    __tablename__ = "exam_attempts"
+    __table_args__ = (
+        UniqueConstraint("exam_id", "student_id", name="one_attempt_per_student_exam"),
+        CheckConstraint("status IN ('in_progress', 'submitted', 'expired')"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="in_progress", index=True)
+    current_question_id: Mapped[int] = mapped_column(ForeignKey("exam_questions.id"))
+    score: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    exam: Mapped[Exam] = relationship()
+    responses: Mapped[list["ExamResponse"]] = relationship(cascade="all, delete-orphan")
+
+
+class ExamResponse(Base):
+    __tablename__ = "exam_responses"
+    __table_args__ = (
+        UniqueConstraint("attempt_id", "question_id"),
+        CheckConstraint("outcome IS NULL OR outcome IN ('correct', 'incorrect', 'unattempted')"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("exam_attempts.id"), index=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("exam_questions.id"))
+    visited: Mapped[bool] = mapped_column(Boolean, default=False)
+    marked_for_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    outcome: Mapped[str | None] = mapped_column(String(16))
+    awarded_marks: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    selections: Mapped[list["ExamSelection"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+
+
+class ExamSelection(Base):
+    __tablename__ = "exam_response_selections"
+    response_id: Mapped[int] = mapped_column(ForeignKey("exam_responses.id"), primary_key=True)
+    option_id: Mapped[int] = mapped_column(ForeignKey("exam_question_options.id"), primary_key=True)
+
+
+def questions(exam):
+    return [q for section in exam.sections for q in section.questions]
+
+
+def selected(response):
+    return sorted(s.option_id for s in response.selections)
+
+
+def answer_key(question):
+    return sorted(o.id for o in question.options if o.is_correct)
+
+
+def finalize(attempt, auto, at):
+    """Caller holds attempt row lock; finalization is idempotent."""
+    if attempt.status != "in_progress":
+        return
+    q_by_id = {q.id: q for q in questions(attempt.exam)}
+    total = Decimal("0")
+    for response in attempt.responses:
+        q = q_by_id[response.question_id]
+        ids = selected(response)
+        if not ids:
+            response.outcome, points = "unattempted", Decimal("0")
+        elif ids == answer_key(q):
+            response.outcome, points = "correct", q.positive_marks
+        else:
+            response.outcome, points = "incorrect", -q.negative_marks
+        response.awarded_marks = points
+        total += points
+    attempt.score = total
+    attempt.status = "expired" if auto else "submitted"
+    attempt.submitted_at = utc(attempt.deadline_at) if auto else at
+
+
+def expire_if_due(attempt):
+    at = now_utc()
+    if attempt.status == "in_progress" and at >= utc(attempt.deadline_at):
+        finalize(attempt, True, at)
+        return True
+    return False
+
+
+def expire_due_attempts():
+    """Background polling also handles students who close or lose their browser."""
+    with SessionLocal() as db:
+        due = list(db.scalars(select(ExamAttempt.id).where(
+            ExamAttempt.status == "in_progress", ExamAttempt.deadline_at <= now_utc()
+        ).order_by(ExamAttempt.deadline_at).limit(100)))
+    for attempt_id in due:
+        with SessionLocal() as db:
+            attempt = db.scalar(select(ExamAttempt).where(ExamAttempt.id == attempt_id).with_for_update())
+            if attempt and expire_if_due(attempt):
+                db.commit()
+
+
+async def deadline_worker():
+    interval = bounded_int("EXAM_EXPIRY_POLL_SECONDS", 2, 1, 60)
+    while True:
+        try:
+            await asyncio.to_thread(expire_due_attempts)
+        except Exception:
+            logging.getLogger(__name__).exception("Exam expiry job failed; retrying")
+        await asyncio.sleep(interval)
+
+
+def require_student(user: User = Depends(require_user)):
+    if user.role != "student":
+        raise HTTPException(403, "Student access required.")
+    return user
+
+
+router = APIRouter(prefix="/student", tags=["Student exams"], dependencies=[Depends(require_student)])
+
+
+class StartRequest(BaseModel):
+    agreed: bool
+
+
+class ResponseUpdate(BaseModel):
+    question_id: int
+    selected_option_ids: list[int] | None = Field(default=None, max_length=100)
+    marked_for_review: bool | None = None
+
+
+def locked_attempt(db, student_id, attempt_id):
+    attempt = db.scalar(select(ExamAttempt).where(
+        ExamAttempt.id == attempt_id, ExamAttempt.student_id == student_id
+    ).with_for_update().execution_options(populate_existing=True))
+    if not attempt:
+        raise HTTPException(404, "Attempt not found.")
+    return attempt
+
+
+def exam_summary(exam, attempt=None):
+    qs = questions(exam)
+    return {
+        "id": exam.id, "title": exam.title, "description": exam.description,
+        "duration_minutes": exam.duration_minutes, "question_count": len(qs),
+        "maximum_marks": float(sum(q.positive_marks for q in qs)),
+        "sections": [{"id": s.id, "title": s.title, "question_count": len(s.questions)} for s in exam.sections],
+        "attempt_id": attempt.id if attempt else None,
+        "status": attempt.status if attempt else "available",
+    }
+
+
+def attempt_state(attempt, db):
+    finished = attempt.status != "in_progress"
+    response_by_id = {r.question_id: r for r in attempt.responses}
+    sections = []
+    for section in attempt.exam.sections:
+        rows = []
+        for q in section.questions:
+            r = response_by_id[q.id]
+            row = {
+                "id": q.id, "prompt": q.prompt, "kind": q.kind,
+                "positive_marks": float(q.positive_marks), "negative_marks": float(q.negative_marks),
+                "options": [{"id": o.id, "label": o.label} for o in q.options],
+                "selected_option_ids": selected(r), "visited": r.visited, "marked_for_review": r.marked_for_review,
+            }
+            if finished:
+                row.update(correct_option_ids=answer_key(q), explanation=q.explanation,
+                           outcome=r.outcome, awarded_marks=float(r.awarded_marks))
+            rows.append(row)
+        sections.append({"id": section.id, "title": section.title, "questions": rows})
+    payload = {
+        "id": attempt.id, "exam_id": attempt.exam_id, "title": attempt.exam.title,
+        "status": attempt.status, "started_at": utc(attempt.started_at),
+        "deadline_at": utc(attempt.deadline_at), "server_now": now_utc(),
+        "submitted_at": utc(attempt.submitted_at) if attempt.submitted_at else None,
+        "current_question_id": attempt.current_question_id, "sections": sections,
+        "maximum_marks": float(sum(q.positive_marks for q in questions(attempt.exam))),
+    }
+    if finished:
+        counts = {k: sum(r.outcome == k for r in attempt.responses) for k in ("correct", "incorrect", "unattempted")}
+        answered = counts["correct"] + counts["incorrect"]
+        # Rank uses competition ranking (ties share a rank); results include only finalized attempts.
+        comparisons = (ExamAttempt.exam_id == attempt.exam_id, ExamAttempt.status.in_(["submitted", "expired"]))
+        total = db.scalar(select(func.count()).select_from(ExamAttempt).where(*comparisons))
+        higher = db.scalar(select(func.count()).select_from(ExamAttempt).where(*comparisons, ExamAttempt.score > attempt.score))
+        lower = db.scalar(select(func.count()).select_from(ExamAttempt).where(*comparisons, ExamAttempt.score < attempt.score))
+        payload.update(score=float(attempt.score), **counts,
+                       accuracy=round(100 * counts["correct"] / answered, 2) if answered else 0,
+                       rank=higher + 1, participants=total, percentile=round(100 * lower / total, 2) if total else 0)
+    return payload
+
+
+@router.get("/exams")
+def list_exams(student: User = Depends(require_student), db: Session = Depends(get_db)):
+    result = []
+    for exam in db.scalars(select(Exam).where(Exam.published.is_(True)).order_by(Exam.id)).all():
+        attempt = db.scalar(select(ExamAttempt).where(
+            ExamAttempt.exam_id == exam.id, ExamAttempt.student_id == student.id
+        ).with_for_update())
+        if attempt and expire_if_due(attempt):
+            db.commit()
+        result.append(exam_summary(exam, attempt))
+    return result
+
+
+@router.post("/exams/{exam_id}/start", dependencies=[Depends(verify_origin)])
+def start_exam(exam_id: int, data: StartRequest, student: User = Depends(require_student), db: Session = Depends(get_db)):
+    if not data.agreed:
+        raise HTTPException(422, "Accept the instructions before starting.")
+    exam = db.scalar(select(Exam).where(Exam.id == exam_id, Exam.published.is_(True)).with_for_update(read=True))
+    if not exam:
+        raise HTTPException(404, "Exam not available.")
+    # Serialize repeated start requests for this student on PostgreSQL.
+    db.execute(select(User.id).where(User.id == student.id).with_for_update()).scalar_one()
+    attempt = db.scalar(select(ExamAttempt).where(
+        ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == student.id
+    ).with_for_update())
+    if attempt:
+        if expire_if_due(attempt):
+            db.commit()
+        return attempt_state(attempt, db)
+    qs = questions(exam)
+    if not qs or any(len(q.options) < 2 or not answer_key(q) or
+                     (q.kind == "single" and len(answer_key(q)) != 1) for q in qs):
+        raise HTTPException(409, "Exam is not ready.")
+    at = now_utc()
+    attempt = ExamAttempt(exam_id=exam.id, student_id=student.id, started_at=at,
+                          deadline_at=at + timedelta(minutes=exam.duration_minutes),
+                          status="in_progress", current_question_id=qs[0].id)
+    attempt.responses = [ExamResponse(question_id=q.id, visited=(q.id == qs[0].id), marked_for_review=False) for q in qs]
+    db.add(attempt)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        # Unique constraint protects even if simultaneous start requests race.
+        attempt = db.scalar(select(ExamAttempt).where(ExamAttempt.exam_id == exam_id, ExamAttempt.student_id == student.id))
+        if not attempt:
+            raise
+    return attempt_state(attempt, db)
+
+
+@router.get("/attempts/{attempt_id}")
+def get_attempt(attempt_id: int, student: User = Depends(require_student), db: Session = Depends(get_db)):
+    attempt = locked_attempt(db, student.id, attempt_id)
+    if expire_if_due(attempt):
+        db.commit()
+    return attempt_state(attempt, db)
+
+
+@router.post("/attempts/{attempt_id}/response", dependencies=[Depends(verify_origin)])
+def update_response(attempt_id: int, update: ResponseUpdate, student: User = Depends(require_student), db: Session = Depends(get_db)):
+    attempt = locked_attempt(db, student.id, attempt_id)
+    if expire_if_due(attempt):
+        db.commit()
+    if attempt.status != "in_progress":
+        return attempt_state(attempt, db)
+    q = next((q for q in questions(attempt.exam) if q.id == update.question_id), None)
+    if not q:
+        raise HTTPException(404, "Question not in this exam.")
+    response = next(r for r in attempt.responses if r.question_id == q.id)
+    if update.selected_option_ids is not None:
+        ids = update.selected_option_ids
+        allowed = {o.id for o in q.options}
+        if len(ids) != len(set(ids)) or not set(ids) <= allowed or (q.kind == "single" and len(ids) > 1):
+            raise HTTPException(422, "Invalid answer choices for this question.")
+        # Keep unchanged selections to avoid duplicate primary-key inserts.
+        response.selections[:] = [s for s in response.selections if s.option_id in ids]
+        existing = set(selected(response))
+        response.selections.extend(ExamSelection(option_id=o) for o in ids if o not in existing)
+    if update.marked_for_review is not None:
+        response.marked_for_review = update.marked_for_review
+    response.visited = True
+    attempt.current_question_id = q.id
+    db.commit()
+    return attempt_state(attempt, db)
+
+
+@router.post("/attempts/{attempt_id}/submit", dependencies=[Depends(verify_origin)])
+def submit_exam(attempt_id: int, student: User = Depends(require_student), db: Session = Depends(get_db)):
+    attempt = locked_attempt(db, student.id, attempt_id)
+    if not expire_if_due(attempt):
+        finalize(attempt, False, now_utc())
+    db.commit()
+    return attempt_state(attempt, db)

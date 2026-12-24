@@ -1,0 +1,190 @@
+"use client";
+import { ReactNode, useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/api";
+
+type Subject = {id:number;name:string;description:string};
+type Option = {label:string;is_correct:boolean};
+type Question = {prompt:string;kind:"single"|"multiple";positive_marks:string;negative_marks:string;explanation:string;options:Option[]};
+type Section = {subject_id:number;questions:Question[];title?:string};
+type Draft = {title:string;description:string;duration_minutes:string;sections:Section[]};
+type Summary = {id:number;title:string;description:string;duration_minutes:number;published:boolean;revision:number;question_count:number;section_count:number;maximum_marks:number;attempt_count:number};
+type Detail = Summary & {sections:{subject_id:number;title:string;questions:(Omit<Question,"positive_marks"|"negative_marks">&{positive_marks:number;negative_marks:number})[]}[]};
+type Notice = {text:string;error:boolean};
+const message = (e:unknown) => e instanceof Error?e.message:"Unable to complete this request.";
+const request = (method:string,data?:unknown):RequestInit => ({method,...(data===undefined?{}:{body:JSON.stringify(data)})});
+const blankQuestion=():Question=>({prompt:"",kind:"single",positive_marks:"1",negative_marks:"0.25",explanation:"",options:Array.from({length:4},()=>({label:"",is_correct:false}))});
+const blankExam=():Draft=>({title:"",description:"",duration_minutes:"60",sections:[]});
+function toDraft(d:Detail):Draft{return {title:d.title,description:d.description,duration_minutes:String(d.duration_minutes),sections:d.sections.map(s=>({...s,questions:s.questions.map(q=>({...q,positive_marks:String(q.positive_marks),negative_marks:String(q.negative_marks)}))}))};}
+function move<T>(items:T[],index:number,delta:number):T[]{const result=[...items];const j=index+delta;if(j<0||j>=items.length)return result;[result[index],result[j]]=[result[j],result[index]];return result;}
+function NoticeBox({notice}:{notice:Notice|null}){return notice?<p className={`message ${notice.error?"":"success"}`} role={notice.error?"alert":"status"}>{notice.text}</p>:null;}
+
+function SubjectDashboard(){
+  const [subjects,setSubjects]=useState<Subject[]>([]);
+  const [editing,setEditing]=useState<number|null>(null);
+  const [name,setName]=useState("");
+  const [description,setDescription]=useState("");
+  const [query,setQuery]=useState("");
+  const [loading,setLoading]=useState(true);
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState<Notice|null>(null);
+  const load=useCallback(async()=>{setLoading(true);try{setSubjects(await api<Subject[]>("/staff/subjects"));}catch(e){setNotice({text:message(e),error:true});}finally{setLoading(false);}},[]);
+  useEffect(()=>{void load();},[load]);
+  function reset(){setEditing(null);setName("");setDescription("");}
+  async function save(e:React.FormEvent){e.preventDefault();if(busy)return;setBusy(true);setNotice(null);
+    try{const saved=await api<Subject>(editing===null?"/staff/subjects":`/staff/subjects/${editing}`,request(editing===null?"POST":"PUT",{name,description}));
+      setSubjects(items=>editing===null?[...items,saved]:items.map(s=>s.id===saved.id?saved:s));setNotice({text:editing===null?"Subject added.":"Subject updated.",error:false});reset();}
+    catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}
+  }
+  return <div>
+    <div className="staff-heading"><div><h1>Subjects</h1><p className="sub">Manage the subject catalogue used for exam sections.</p></div><button className="secondary" disabled={loading||busy} onClick={load}>Refresh</button></div>
+    <div className="staff-subject-layout">
+      <section className="section-card"><h2>{editing===null?"Add subject":"Edit subject"}</h2>
+        <form onSubmit={save}><label htmlFor="subject-name">Subject name</label><input id="subject-name" value={name} onChange={e=>setName(e.target.value)} maxLength={150} required disabled={busy} placeholder="e.g. Computer Science"/>
+        <label htmlFor="subject-description">Description (optional)</label><textarea id="subject-description" value={description} onChange={e=>setDescription(e.target.value)} rows={4} maxLength={1500} disabled={busy}/>
+        <div className="staff-actions"><button className="primary" disabled={busy}>{busy?"Saving…":editing===null?"Add subject":"Update subject"}</button>{editing!==null&&<button type="button" className="secondary" onClick={reset} disabled={busy}>Cancel</button>}</div></form><NoticeBox notice={notice}/>
+      </section>
+      <section className="section-card"><div className="staff-heading"><h2>Subject catalogue <span className="count">{subjects.length}</span></h2><input aria-label="Search subjects" placeholder="Search subjects" value={query} onChange={e=>setQuery(e.target.value)} className="staff-search"/></div>
+        {loading?<p role="status">Loading subjects…</p>:<div className="table-scroll"><table className="staff-table"><thead><tr><th>Subject</th><th>Actions</th></tr></thead><tbody>{subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).map(s=><tr key={s.id}><td><strong>{s.name}</strong>{s.description&&<small>{s.description}</small>}</td><td><button className="secondary" disabled={busy} onClick={()=>{setEditing(s.id);setName(s.name);setDescription(s.description);setNotice(null);}}>Edit</button></td></tr>)}</tbody></table>{!subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).length&&<p className="sub">No matching subjects.</p>}</div>}
+      </section>
+    </div>
+  </div>;
+}
+
+function validateDraft(d:Draft){
+  if(!d.title.trim())return "Enter an exam title.";
+  if(!Number.isInteger(Number(d.duration_minutes))||Number(d.duration_minutes)<1||Number(d.duration_minutes)>1440)return "Duration must be between 1 and 1440 minutes.";
+  for(const [i,s] of d.sections.entries()){
+    if(!s.subject_id)return `Choose a subject for section ${i+1}.`;
+    for(const [j,q] of s.questions.entries()){
+      const where=`Section ${i+1}, question ${j+1}`;
+      if(!q.prompt.trim())return `${where}: enter the question.`;
+      if(!q.positive_marks.trim()||!Number.isFinite(Number(q.positive_marks))||Number(q.positive_marks)<=0)return `${where}: positive marks must be greater than zero.`;
+      if(!q.negative_marks.trim()||!Number.isFinite(Number(q.negative_marks))||Number(q.negative_marks)<0)return `${where}: negative marks must be zero or positive.`;
+      if(q.options.some(o=>!o.label.trim()))return `${where}: fill in every answer option or remove unused options.`;
+      if(new Set(q.options.map(o=>o.label.trim().toLowerCase())).size!==q.options.length)return `${where}: options must be distinct.`;
+      const correct=q.options.filter(o=>o.is_correct).length;
+      if(!correct||(q.kind==="single"&&correct!==1))return `${where}: select the correct answer(s).`;
+    }
+  }
+  return "";
+}
+function payload(d:Draft){return {title:d.title,description:d.description,duration_minutes:Number(d.duration_minutes),sections:d.sections.map(s=>({subject_id:s.subject_id,questions:s.questions.map(q=>({...q,positive_marks:q.positive_marks,negative_marks:q.negative_marks}))}))};}
+function ExamEditor({initial,subjects,back}:{initial:Detail|null;subjects:Subject[];back:()=>void}){
+  const [record,setRecord]=useState<Detail|null>(initial);
+  const [draft,setDraft]=useState<Draft>(initial?toDraft(initial):blankExam());
+  const [sectionIndex,setSectionIndex]=useState(0);
+  const [questionIndex,setQuestionIndex]=useState(0);
+  const [subjectChoice,setSubjectChoice]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState<Notice|null>(null);
+  const [dirty,setDirty]=useState(false);
+  const locked=!!record?.published||!!record?.attempt_count;
+  const disabled=busy||locked;
+  const section=draft.sections[sectionIndex];
+  const question=section?.questions[questionIndex];
+  const count=draft.sections.reduce((n,s)=>n+s.questions.length,0);
+  const maximum=draft.sections.reduce((n,s)=>n+s.questions.reduce((x,q)=>x+(Number(q.positive_marks)||0),0),0);
+  const available=subjects.filter(s=>!draft.sections.some(d=>d.subject_id===s.id));
+  const getName=(s:Section)=>locked&&s.title?s.title:subjects.find(x=>x.id===s.subject_id)?.name||s.title||"Subject";
+  const update=(changes:Partial<Draft>)=>{setDraft(prev=>({...prev,...changes}));setDirty(true);};
+  function updateSection(changes:Partial<Section>){setDraft(prev=>({...prev,sections:prev.sections.map((s,i)=>i===sectionIndex?{...s,...changes}:s)}));setDirty(true);}
+  function updateQuestion(changes:Partial<Question>){if(!section)return;updateSection({questions:section.questions.map((q,i)=>i===questionIndex?{...q,...changes}:q)});}
+  function addSection(){const id=Number(subjectChoice);if(!available.some(s=>s.id===id))return;update({sections:[...draft.sections,{subject_id:id,questions:[]}]});setSectionIndex(draft.sections.length);setQuestionIndex(0);setSubjectChoice("");}
+  function addQuestion(){if(!section||count>=500)return;updateSection({questions:[...section.questions,blankQuestion()]});setQuestionIndex(section.questions.length);}
+  function removeSection(){if(!section||!window.confirm("Remove this section and its questions from the draft?"))return;update({sections:draft.sections.filter((_,i)=>i!==sectionIndex)});setSectionIndex(Math.max(0,sectionIndex-1));setQuestionIndex(0);}
+  function removeQuestion(){if(!section||!window.confirm("Remove this question from the draft?"))return;updateSection({questions:section.questions.filter((_,i)=>i!==questionIndex)});setQuestionIndex(Math.max(0,questionIndex-1));}
+  function setOption(i:number,changes:Partial<Option>){if(!question)return;updateQuestion({options:question.options.map((o,j)=>j===i?{...o,...changes}:o)});}
+  function toggleCorrect(i:number){if(!question)return;updateQuestion({options:question.options.map((o,j)=>({...o,is_correct:question.kind==="single"?j===i:j===i?!o.is_correct:o.is_correct}))});}
+  function changeType(kind:Question["kind"]){if(!question)return;const first=question.options.findIndex(o=>o.is_correct);updateQuestion({kind,options:question.options.map((o,i)=>({...o,is_correct:kind==="single"?i===first:o.is_correct}))});}
+  function receive(d:Detail){setRecord(d);setDraft(toDraft(d));setDirty(false);}
+  async function saveDraft():Promise<Detail>{
+    const error=validateDraft(draft);if(error)throw new Error(error);
+    const result=await api<Detail>(record?`/staff/exams/${record.id}`:"/staff/exams",request(record?"PUT":"POST",record?{...payload(draft),revision:record.revision}:payload(draft)));
+    receive(result);return result;
+  }
+  async function save(publish=false){if(busy||locked)return;setNotice(null);
+    if(publish&&(!draft.sections.length||draft.sections.some(s=>!s.questions.length))){setNotice({text:"Add at least one question to every section before publishing.",error:true});return;}
+    if(publish&&!window.confirm("Publish this exam? Students will be able to start an attempt immediately."))return;
+    setBusy(true);
+    try{const saved=await saveDraft();if(publish){const result=await api<Detail>(`/staff/exams/${saved.id}/publish`,request("POST",{revision:saved.revision}));receive(result);}
+      setNotice({text:publish?"Exam published successfully.":"Draft saved.",error:false});}
+    catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}
+  }
+  async function returnToDraft(){if(!record||busy||!window.confirm("Return this exam to draft? It will no longer be listed for students."))return;setBusy(true);setNotice(null);try{receive(await api<Detail>(`/staff/exams/${record.id}/return-to-draft`,request("POST",{revision:record.revision})));setNotice({text:"Exam returned to draft.",error:false});}catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}}
+  async function duplicate(){if(!record||busy||(dirty&&!window.confirm("Duplicate the last saved version? Unsaved edits will be discarded.")))return;setBusy(true);setNotice(null);try{receive(await api<Detail>(`/staff/exams/${record.id}/duplicate`,request("POST")));setSectionIndex(0);setQuestionIndex(0);setNotice({text:"A new draft copy was created.",error:false});}catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}}
+  return <div className="staff-editor">
+    <button className="exam-link" disabled={busy} onClick={()=>{if(!dirty||window.confirm("Discard unsaved exam changes?"))back();}}>← All exams</button>
+    <div className="staff-heading"><div><h1>{record?(locked?"Exam details":"Edit exam"):"Create exam"}</h1><p className="sub">{record?.published?"Published · visible to students":dirty?"Unsaved changes":"Draft · not visible to students"}</p></div><div className="staff-actions">
+      {locked?<>{record?.published&&!record.attempt_count&&<button className="secondary" disabled={busy} onClick={returnToDraft}>Return to draft</button>}<button className="primary" disabled={busy} onClick={duplicate}>Duplicate exam</button></>:<><button className="secondary" disabled={busy} onClick={()=>void save()}>Save draft</button><button className="primary" disabled={busy} onClick={()=>void save(true)}>{busy?"Working…":"Publish exam"}</button></>}
+    </div></div>
+    <NoticeBox notice={notice}/>
+    {!!record?.attempt_count&&<p className="staff-callout">This exam has student attempts. Its content and answer key are locked to preserve historical results. Duplicate it to make a new version.</p>}
+    <section className="section-card staff-metadata">
+      <h2>Exam information</h2><div className="staff-fields">
+        <div><label htmlFor="exam-title">Exam title</label><input id="exam-title" value={draft.title} onChange={e=>update({title:e.target.value})} maxLength={200} placeholder="e.g. Gujarat Civil Services Mock 01" disabled={disabled}/></div>
+        <div><label htmlFor="exam-duration">Duration (minutes)</label><input id="exam-duration" type="number" min="1" max="1440" step="1" value={draft.duration_minutes} onChange={e=>update({duration_minutes:e.target.value})} disabled={disabled}/></div>
+      </div>
+      <label htmlFor="exam-description">Description (optional)</label><textarea id="exam-description" value={draft.description} onChange={e=>update({description:e.target.value})} rows={2} maxLength={3000} disabled={disabled}/>
+      <div className="staff-totals"><div><strong>{draft.sections.length}</strong><span>Sections</span></div><div><strong>{count}</strong><span>Questions</span></div><div><strong>{Number(maximum.toFixed(2))}</strong><span>Total marks</span></div></div>
+    </section>
+    <div className="staff-builder">
+      <aside className="section-card staff-sidebar"><h2>Sections by subject</h2>
+        {draft.sections.map((s,i)=><button key={s.subject_id} className={`staff-nav-item ${i===sectionIndex?"active":""}`} onClick={()=>{setSectionIndex(i);setQuestionIndex(0);}}><span>{getName(s)}</span><small>{s.questions.length} {s.questions.length===1?"question":"questions"}</small></button>)}
+        {!locked&&<div className="staff-add-section"><label htmlFor="add-subject">Add a subject section</label><select id="add-subject" value={subjectChoice} onChange={e=>setSubjectChoice(e.target.value)} disabled={busy||!available.length}><option value="">Select subject</option>{available.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><button className="secondary" onClick={addSection} disabled={busy||!subjectChoice}>+ Add section</button></div>}
+        {draft.sections.length===0&&<p className="sub">Add a subject to begin adding questions.</p>}
+      </aside>
+      <section className="section-card staff-question-panel">
+      {section?<><div className="staff-heading"><div><h2>{getName(section)}</h2><p className="sub">{section.questions.length} {section.questions.length===1?"question":"questions"} in this section</p></div>{!locked&&<div className="staff-actions"><button className="secondary" disabled={busy||sectionIndex===0} aria-label="Move section up" onClick={()=>{update({sections:move(draft.sections,sectionIndex,-1)});setSectionIndex(sectionIndex-1);}}>↑</button><button className="secondary" disabled={busy||sectionIndex>=draft.sections.length-1} aria-label="Move section down" onClick={()=>{update({sections:move(draft.sections,sectionIndex,1)});setSectionIndex(sectionIndex+1);}}>↓</button><button className="secondary danger" disabled={busy} onClick={removeSection}>Remove section</button></div>}</div>
+        {!locked&&<div><label htmlFor="change-subject">Section subject</label><select id="change-subject" value={section.subject_id} disabled={busy} onChange={e=>updateSection({subject_id:Number(e.target.value),title:undefined})}>{subjects.filter(s=>s.id===section.subject_id||available.some(a=>a.id===s.id)).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
+        <div className="staff-question-nav">{section.questions.map((q,i)=><button className={i===questionIndex?"active":""} key={i} aria-label={`Question ${i+1}`} title={q.prompt.slice(0,100)} onClick={()=>setQuestionIndex(i)}>{i+1}</button>)}{!locked&&<button className="add-q" onClick={addQuestion} disabled={busy||count>=500}>+ Add question</button>}</div>
+        {!question?<p className="sub">No questions yet. Add a question to this section.</p>:<div className="staff-question-editor">
+          <div className="staff-heading"><h3>Question {questionIndex+1}</h3>{!locked&&<div className="staff-actions"><button className="secondary" disabled={busy||questionIndex===0} aria-label="Move question up" onClick={()=>{updateSection({questions:move(section.questions,questionIndex,-1)});setQuestionIndex(questionIndex-1);}}>↑</button><button className="secondary" disabled={busy||questionIndex===section.questions.length-1} aria-label="Move question down" onClick={()=>{updateSection({questions:move(section.questions,questionIndex,1)});setQuestionIndex(questionIndex+1);}}>↓</button><button className="secondary danger" disabled={busy} onClick={removeQuestion}>Remove question</button></div>}</div>
+          <label htmlFor="question-prompt">Question text</label><textarea id="question-prompt" rows={3} value={question.prompt} onChange={e=>updateQuestion({prompt:e.target.value})} maxLength={10000} disabled={disabled}/>
+          <div className="staff-fields three"><div><label htmlFor="question-type">Answer type</label><select id="question-type" value={question.kind} onChange={e=>changeType(e.target.value as Question["kind"])} disabled={disabled}><option value="single">Single-select MCQ</option><option value="multiple">Multi-select MCQ</option></select></div><div><label htmlFor="positive-marks">Correct marks</label><input id="positive-marks" type="number" min="0.01" step="0.01" value={question.positive_marks} onChange={e=>updateQuestion({positive_marks:e.target.value})} disabled={disabled}/></div><div><label htmlFor="negative-marks">Wrong answer deduction</label><input id="negative-marks" type="number" min="0" step="0.01" value={question.negative_marks} onChange={e=>updateQuestion({negative_marks:e.target.value})} disabled={disabled}/></div></div>
+          <div className="staff-heading"><div><h3>Answer options</h3><p className="sub">{question.kind==="single"?"Select exactly one correct answer.":"Select every correct answer."}</p></div>{!locked&&<button className="secondary" disabled={busy||question.options.length>=20} onClick={()=>updateQuestion({options:[...question.options,{label:"",is_correct:false}]})}>+ Add option</button>}</div>
+          <div className="staff-option-list">{question.options.map((o,i)=><div className={`staff-option ${o.is_correct?"correct":""}`} key={i}><input type={question.kind==="single"?"radio":"checkbox"} name="correct-option" checked={o.is_correct} onChange={()=>toggleCorrect(i)} aria-label={`Option ${i+1} is correct`} disabled={disabled}/><span>{String.fromCharCode(65+i)}</span><input aria-label={`Option ${i+1} text`} value={o.label} placeholder={`Option ${i+1}`} maxLength={2000} onChange={e=>setOption(i,{label:e.target.value})} disabled={disabled}/>{!locked&&<button className="secondary" aria-label={`Remove option ${i+1}`} disabled={busy||question.options.length<=2} onClick={()=>updateQuestion({options:question.options.filter((_,j)=>j!==i)})}>×</button>}</div>)}</div>
+          <label htmlFor="explanation">Solution / explanation (optional)</label><textarea id="explanation" value={question.explanation} rows={3} maxLength={10000} onChange={e=>updateQuestion({explanation:e.target.value})} disabled={disabled}/>
+          <div className="staff-actions"><button className="secondary" disabled={questionIndex===0} onClick={()=>setQuestionIndex(i=>i-1)}>Previous question</button><button className="secondary" disabled={questionIndex>=section.questions.length-1} onClick={()=>setQuestionIndex(i=>i+1)}>Next question</button>{!locked&&<button className="primary" disabled={busy||count>=500} onClick={addQuestion}>Add another question</button>}</div>
+        </div>}
+      </>:<p className="sub">Select or add a subject section to build the exam.</p>}
+      </section>
+    </div>
+    {!locked&&<div className="staff-bottom"><span className={notice?.error?"danger":""}>{notice?.text || (dirty?"Unsaved changes":record?"Changes saved":"New draft")}</span><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>void save()}>Save draft</button><button className="primary" disabled={busy} onClick={()=>void save(true)}>Publish exam</button></div></div>}
+  </div>;
+}
+
+function ExamDashboard({active}:{active:boolean}){
+  const [exams,setExams]=useState<Summary[]>([]);
+  const [subjects,setSubjects]=useState<Subject[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [opening,setOpening]=useState(false);
+  const [notice,setNotice]=useState<Notice|null>(null);
+  const [editor,setEditor]=useState<{initial:Detail|null}|null>(null);
+  const [query,setQuery]=useState("");
+  const [status,setStatus]=useState("all");
+  const load=useCallback(async()=>{setLoading(true);setNotice(null);try{const [e,s]=await Promise.all([api<Summary[]>("/staff/exams"),api<Subject[]>("/staff/subjects")]);setExams(e);setSubjects(s);}catch(e){setNotice({text:message(e),error:true});}finally{setLoading(false);}},[]);
+  useEffect(()=>{
+    if(active){void api<Subject[]>("/staff/subjects").then(setSubjects).catch(e=>setNotice({text:message(e),error:true}));}
+  },[active]);
+  useEffect(()=>{void load();},[load]);
+  async function open(id:number){setOpening(true);setNotice(null);try{setEditor({initial:await api<Detail>(`/staff/exams/${id}`)});}catch(e){setNotice({text:message(e),error:true});}finally{setOpening(false);}}
+  if(editor)return <ExamEditor initial={editor.initial} subjects={subjects} back={()=>{setEditor(null);void load();}}/>;
+  const shown=exams.filter(e=>e.title.toLowerCase().includes(query.toLowerCase())&&(status==="all"||(status==="published"&&e.published)||(status==="draft"&&!e.published)));
+  return <div><div className="staff-heading"><div><h1>Exams</h1><p className="sub">Create, edit and publish subject-based examinations.</p></div><button className="primary" disabled={loading||opening} onClick={()=>setEditor({initial:null})}>+ Create exam</button></div>
+    <NoticeBox notice={notice}/><div className="staff-totals"><div><strong>{exams.length}</strong><span>Total exams</span></div><div><strong>{exams.filter(e=>!e.published).length}</strong><span>Drafts</span></div><div><strong>{exams.filter(e=>e.published).length}</strong><span>Published</span></div></div>
+    <section className="section-card"><div className="staff-heading"><h2>Exam catalogue</h2><div className="staff-actions"><input aria-label="Search exams" className="staff-search" placeholder="Search exams" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Exam status" className="staff-search" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select><button className="secondary" disabled={loading||opening} onClick={load}>Refresh</button></div></div>
+      {loading?<p role="status">Loading exams…</p>:<div className="table-scroll"><table className="staff-table exam-catalogue"><thead><tr><th>Exam</th><th>Status</th><th>Duration</th><th>Questions</th><th>Marks</th><th>Attempts</th><th>Action</th></tr></thead><tbody>{shown.map(e=><tr key={e.id}><td><strong>{e.title}</strong><small>{e.section_count} sections</small></td><td><span className={`exam-pill ${e.published?"submitted":"in_progress"}`}>{e.published?"Published":"Draft"}</span></td><td>{e.duration_minutes} min</td><td>{e.question_count}</td><td>{e.maximum_marks}</td><td>{e.attempt_count}</td><td><button className="secondary" disabled={opening} onClick={()=>void open(e.id)}>{e.published?"View":"Edit"}</button></td></tr>)}</tbody></table>{!shown.length&&<p className="sub">No matching exams. Create a draft to get started.</p>}</div>}
+    </section></div>;
+}
+
+export default function StaffDashboard({role,users}:{role:"admin"|"teacher";users?:ReactNode}){
+  const [tab,setTab]=useState<"users"|"subjects"|"exams">(role==="admin"?"users":"exams");
+  // Keep visited panels mounted so switching tabs doesn't discard unsaved editor state.
+  const [visited,setVisited]=useState<string[]>([tab]);
+  function change(next:"users"|"subjects"|"exams"){setTab(next);setVisited(v=>v.includes(next)?v:[...v,next]);}
+  return <><nav className="staff-tabs" aria-label="Staff navigation">{role==="admin"&&<button className={tab==="users"?"active":""} onClick={()=>change("users")}>Users</button>}<button className={tab==="subjects"?"active":""} onClick={()=>change("subjects")}>Subjects</button><button className={tab==="exams"?"active":""} onClick={()=>change("exams")}>Exams</button></nav>
+    {role==="admin"&&visited.includes("users")&&<div hidden={tab!=="users"}>{users}</div>}
+    {visited.includes("subjects")&&<div hidden={tab!=="subjects"}><SubjectDashboard/></div>}
+    {visited.includes("exams")&&<div hidden={tab!=="exams"}><ExamDashboard active={tab==="exams"}/></div>}
+  </>;
+}

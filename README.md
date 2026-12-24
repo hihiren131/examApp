@@ -1,2 +1,398 @@
 # examApp
-Simple examination app
+
+Simple examination app. The current release provides role-based authentication and account management.
+
+## Simple Login — Role-Based Web Application
+
+Next.js + React frontend, FastAPI backend and PostgreSQL database.
+
+## Roles
+
+| Feature | Admin | Teacher | Student |
+| --- | --- | --- | --- |
+| Sign in and out | Yes | Yes | Yes |
+| View own dashboard | Yes | Yes | Yes |
+| List user accounts | Yes | No | No |
+| Create accounts (all three roles) | Yes | No | No |
+| Manage subjects | Yes | Yes | No |
+| Create/edit/publish exams | Yes | Yes | No |
+| Public registration | No | No | No |
+
+The student dashboard includes timed exams and results. Admins and teachers have subject and exam authoring dashboards. Course and subscription functions are not implemented yet.
+
+## Start on your computer
+
+1. Install Docker Desktop and extract the project.
+2. Open the project directory in a terminal. Copy `.env.example` to `.env` (Windows PowerShell: `Copy-Item .env.example .env`; macOS/Linux: `cp .env.example .env`).
+3. Set `ADMIN_EMAIL` and your own `ADMIN_PASSWORD` (8–128 characters) in `.env`. Set `JWT_SECRET` to a long, random string (at least 32 characters). For example, generate one with Python: `python -c "import secrets; print(secrets.token_hex(32))"`. Keep these secrets private.
+4. Run `docker compose up --build`.
+5. Open http://localhost:3000; choose **Admin** and sign in with the administrator credentials you configured (email, or optional `ADMIN_USERNAME`).
+6. Create teacher, student or additional admin accounts under **User management**. New accounts can sign in by choosing their corresponding role.
+
+The first admin is created automatically only if no admin exists. Changing the bootstrap password later does not reset an existing admin's password. You can clear the bootstrap password from the environment after the initial account exists. The initial password for each created account is set by the admin; no email, forced rotation or reset functionality is included yet.
+
+API documentation: http://localhost:8000/docs.
+
+## Existing database
+
+If you ran version 1, keep using its original Compose project name and database volume to retain existing users. Alembic adopts the previous unversioned schema, adds a role column if missing (assigning existing users the student role), and adds an optional unique username without changing existing credentials. Choose a bootstrap admin email not belonging to an existing account. Back up the database before upgrading. Do not use `docker compose down -v` unless you want to delete all account data.
+
+## API
+
+- `POST /auth/login` — identifier (username or email), password and role; legacy `email` and `username` request keys are also accepted
+- `GET /auth/me` — authenticated user's actual database role
+- `POST /auth/logout` — removes session cookie
+- `GET /admin/users` — admin-only account list
+- `POST /admin/users` — admin-only account creation, with email, optional username, password and role
+- `GET /health` — health endpoint
+
+Unauthorized requests receive HTTP 401, authenticated non-admin users receive HTTP 403 on admin endpoints. The selected login role is verified against the database; selecting Admin cannot elevate privileges. Passwords are hashed with Argon2. The signed session cookie is HTTP-only.
+
+## Before production
+
+This is a local development starter, not a complete production identity system. The Compose services bind to localhost; the PostgreSQL password is unchanged from version 1 for local volume compatibility. Rotate secrets, use HTTPS with secure cookies, use a maintained dependency lockfile and audit/update dependencies, add rate limits, session revocation, robust CSRF protection for your deployment, password reset/rotation, email verification, audit logging, pagination, account lifecycle management. Use a dedicated migration job and a single bootstrap process before starting multiple backend instances. Logout clears the browser cookie; it does not revoke a copied token.
+
+## Automated checks
+
+The frontend was successfully built with `npm run build`. The backend permission and upgrade smoke test uses an isolated SQLite database so it can run without starting PostgreSQL:
+
+```bash
+cd backend
+python -m pip install -r requirements.txt httpx
+python -m unittest discover -s tests -v
+```
+
+The smoke test covers authentication for all three roles, role mismatch, admin-only API permissions, duplicate users, password hashing, retained admin sessions, logout, and migration of existing users. PostgreSQL/Docker end-to-end testing must still be done on a Docker-enabled machine.
+
+## Student examination module
+
+Sign in as a student (create a student account from the administrator dashboard).
+Use **My exams** to browse, read the two instruction screens, confirm the rules,
+start/resume a timed attempt, navigate sections and questions, save choices,
+flag/unflag for review, clear answers, submit, and review results. The display
+uses a distinct examApp layout and supports narrow screens.
+
+Local Docker Compose seeds an original seven-question, ten-minute practice exam
+in three subject sections (including multi-select and Gujarati content). Set
+`SEED_DEMO_EXAM=false` before first launch to prevent sample data creation.
+Existing demo data is not deleted by this switch. Real question banks and
+answer keys must not be committed to a public repository.
+
+### Database schema
+
+The existing `users` table is preserved. Alembic creates or upgrades these additional tables
+on startup; a PostgreSQL deployment persists them in the same existing volume.
+
+| Table | Purpose / relationships |
+| --- | --- |
+| `exams` | Title, duration, publication state and unique exam code |
+| `exam_sections` | Ordered sections belonging to an exam |
+| `exam_questions` | Ordered questions belonging to a section, single/multiple flag, decimal positive and negative marks, explanation |
+| `exam_question_options` | Ordered answer options belonging to a question, correctness flag (server only during an attempt) |
+| `exam_attempts` | Student/exam (unique pair), start/deadline/submission timestamps, current question, status and final decimal score |
+| `exam_responses` | Unique attempt/question, visited/review flags, awarded marks and outcome |
+| `exam_response_selections` | Selected option IDs for each response (supports multiple options; composite primary key) |
+
+### Student API
+
+All endpoints require an authenticated student; attempt IDs are scoped to their owner.
+
+| Method | Endpoint |
+| --- | --- |
+| GET | `/student/exams` — published exams and your attempt status |
+| POST | `/student/exams/{exam_id}/start` — `{"agreed":true}`; creates or returns the existing attempt |
+| GET | `/student/attempts/{id}` — resume saved state; after submission includes result and solutions |
+| POST | `/student/attempts/{id}/response` — question_id and optional selected_option_ids array / marked_for_review flag; omitted fields are unchanged |
+| POST | `/student/attempts/{id}/submit` — finalize idempotently |
+
+The backend stores a UTC deadline at start. Refresh, sign-out or client-clock changes
+do not reset it. Each attempt read/write checks the deadline and refuses late edits.
+A background task polls for expired attempts every two seconds and finalizes them
+even without a browser connection. If the server is down, overdue attempts are
+finalized after restart; only choices already persisted before the deadline count.
+PostgreSQL row locks serialize attempt writes and finalization. The frontend
+synchronizes its countdown with server time and saves selections immediately.
+
+### Scoring and scope decisions
+
+- One attempt per published exam; resume is not a retake.
+- Exact selected-set match earns full positive marks. Any nonempty mismatch
+  (including an incomplete multi-select answer) incurs that question's negative
+  marks. Blank answers earn zero. A zero penalty is permitted. Final scores may
+  be negative. Flagged answers are graded normally.
+- Sections can be revisited freely; the whole exam has one timer and one final
+  submission. Per-section locking and time limits are not included.
+- The results show total and sectional marks, correct/incorrect/blank counts,
+  accuracy over attempted questions, rank (ties share competition rank), and
+  percentile (% of finalized attempts scoring strictly below the student).
+  Rank and percentile update as more students finish. Solutions are returned
+  only after the student's attempt is finalized.
+- Subscriptions/assignments, retakes, question media, partial credit, per-question
+  time tracking and exam proctoring are future features. Do not manually change
+  published questions/options/marks while attempts exist. The staff dashboard
+  uses draft editing, publication locking and duplication for a new exam.
+- Run the existing automated check with `python -m unittest discover -s tests -v`
+  from backend. It covers role restrictions, attempt ownership, one-attempt
+  rule, saved/review state, option validation, single/multiple scoring, result
+  access, deadline expiry and late writes. Tests use temporary SQLite; full
+  PostgreSQL/concurrency and Docker deployment verification are still required.
+
+The student UI was also exercised with Chromium at desktop and mobile widths
+against the FastAPI/SQLite development API: login, instruction acceptance,
+single- and multi-select choices, refresh/resume, review flag, submission and
+solution filters. The timer remains visible while scrolling the exam.
+
+## Staff subject and exam dashboards
+
+Both administrators and teachers may manage the shared subject catalogue and all
+exams. Only administrators can create user accounts. Students cannot access
+staff endpoints or answer keys for unfinished attempts.
+
+### Prefilled subjects
+
+- Maths
+- History (with special reference to Gujarat)
+- Cultural Heritage (India & Gujarat)
+- Indian Polity, Constitution, Social Justice & International Relations
+- Reasoning & General Mental Ability
+- Indian & Gujarat Economy and Planning
+- Geography (Physical, Indian, and Gujarat)
+- Science, Technology & Environment
+- Current Events
+
+The initial Alembic migration seeds missing default subjects by stable identifiers, so
+renaming a default subject does not create a second copy at restart. The Subjects
+dashboard allows adding, searching and editing names/descriptions; duplicate
+names are rejected case-insensitively. A subject's ID remains stable when renamed.
+
+### Exam builder
+
+1. Open **Exams → Create exam**. Enter the title, optional description and
+   duration in minutes.
+2. Add one section for each chosen subject. All questions in a section belong
+   to that subject. Add/remove/reorder sections and questions.
+3. For each question, enter the prompt, single-select or multi-select MCQ type,
+   positive marks and nonnegative wrong-answer deduction, 2–20 distinct options,
+   correct option(s), and optional explanation. Scores support two decimal places.
+4. Question count and maximum marks are calculated from the question structure.
+   One overall timer applies to the exam. The builder supports up to 500
+   questions per exam and 100 subject sections.
+5. Save a draft, reopen and edit it, then publish when ready. Students see
+   published exams immediately. Empty drafts can be saved, but every section
+   needs questions before publication.
+6. Published exams are read-only. An unused published exam can be returned to
+   draft; once a student has an attempt, duplicate the exam to create an editable
+   draft instead. Duplication does not copy attempts/results.
+
+### Schema upgrade
+
+The new `subjects` table stores a unique stable code, subject name, normalized
+unique name and optional description. `exam_sections.subject_id` is a foreign key
+to the subject (questions inherit the subject through their section).
+The existing section title is retained as a historical snapshot, so a subject
+rename cannot rewrite results for old student attempts. Saving a draft captures
+the current catalogue name.
+`exams.revision` prevents stale concurrent authoring updates;
+`exams.created_by_id` records the creating staff account for new exams.
+The initial Alembic migration backfills previous section subjects (Maths and Reasoning
+aliases are recognized; additional legacy subjects are preserved when necessary).
+Existing exams, choices, attempt IDs and scores are not replaced.
+
+Back up PostgreSQL before applying an upgrade. Alembic tracks revisions in `alembic_version`. Use a dedicated migration job and a single bootstrap process before a multi-instance production deployment.
+
+### Staff API
+
+| Method | Endpoint |
+| --- | --- |
+| GET | `/staff/subjects` |
+| POST | `/staff/subjects` |
+| PUT | `/staff/subjects/{subject_id}` |
+| GET | `/staff/exams` |
+| POST | `/staff/exams` |
+| GET | `/staff/exams/{exam_id}` |
+| PUT | `/staff/exams/{exam_id}` (requires current revision) |
+| POST | `/staff/exams/{exam_id}/publish` (requires current revision) |
+| POST | `/staff/exams/{exam_id}/return-to-draft` (requires current revision, no attempts) |
+| POST | `/staff/exams/{exam_id}/duplicate` |
+
+All staff routes reject students and unauthenticated users. Write routes verify
+the frontend origin; publication and draft changes lock the same PostgreSQL
+exam row as attempt start. The backend test covers all three roles, legacy
+subject migration, rename persistence, question validation, draft edits,
+revision conflicts, publication, attempt immutability, duplication and scoring.
+The automated integration database is SQLite; PostgreSQL/Docker and concurrent
+production load testing remain pending.
+
+The teacher-to-student workflow was also exercised in Chromium at desktop and
+mobile widths: add/edit a subject, create a two-section draft with single- and
+multi-select questions, reopen, publish, sign in as a student, complete and
+grade the newly authored exam.
+
+## Standalone PostgreSQL schema creation
+
+The complete fresh-install DDL is in [database/schema.sql](database/schema.sql).
+It defines all nine tables, their primary/foreign/unique keys, check constraints,
+indexes and the nine default subjects. It is generated from the same SQLAlchemy
+metadata used by the application, so the two schema definitions stay aligned.
+
+**Docker Compose:** Alembic is now the sole schema initializer for new volumes.
+The standalone SQL script is no longer mounted into PostgreSQL, to avoid applying
+the latest schema before historical migrations. The backend also adopts existing
+volumes initialized by the previous release, then performs admin
+bootstrap (using `ADMIN_EMAIL` and `ADMIN_PASSWORD`), and optional demo exam seeding.
+No password hashes or user accounts are inserted by the SQL script; the optional Python seed creates demo accounts.
+
+**Manual installation:** Create an empty PostgreSQL database (for example,
+`loginapp`) and grant the application database user the necessary privileges.
+Then, from the repository root, run:
+
+```bash
+psql -h localhost -U appuser -d loginapp -v ON_ERROR_STOP=1 -f database/schema.sql
+```
+
+Use the appropriate host, user and database for your configuration. You can
+also open and execute the script in pgAdmin's Query Tool against an empty
+database. The script runs in a transaction. For this release, Alembic can adopt a database
+initialized with this snapshot on first startup. When adding future revisions,
+review snapshot adoption and stamping before using a newer standalone script.
+It is **not an upgrade script**:
+do not run it against an existing examApp database. For existing Docker
+volumes, leave the data volume in place; Alembic handles the supported earlier schemas. Back up before upgrading and
+never delete a data volume just to apply a schema change.
+
+**Keep schema.sql up to date:** When SQLAlchemy models change, create and review an Alembic revision first, then regenerate the
+script and check the result (run from the repository root, with the backend's
+requirements installed in your Python environment):
+
+```bash
+cd backend
+python -m scripts.generate_schema
+python -m scripts.generate_schema --check
+```
+
+This generation step is offline and does not modify a database. Application
+level validation (roles, cross-question answer ownership, question correctness,
+publication/attempt rules) remains enforced by the FastAPI backend rather than
+being duplicated in SQL.
+
+## Alembic database migrations
+
+The backend runs `alembic upgrade head` automatically at startup, before creating
+any users or sample exams. Alembic records the applied revision in the
+`alembic_version` table. Existing installations are adopted without deleting
+users, exams, or attempts. The initial revision recognizes the previous
+examApp schemas; arbitrary manually modified databases are not supported.
+
+| Revision | Purpose |
+| --- | --- |
+| `0001_initial_schema` | Create or adopt the existing exam schema, backfill roles/subjects and seed the default subjects |
+| `0002_usernames` | Add an optional unique username to users |
+
+### Run migrations manually with Docker
+
+From the project root, after configuring `.env`:
+
+```bash
+docker compose build backend
+docker compose run --rm backend alembic upgrade head
+docker compose run --rm backend alembic current
+docker compose run --rm backend alembic history
+docker compose up --build
+```
+
+On an existing deployment, back up PostgreSQL and stop the backend before
+upgrading. Retain the database volume. The baseline migration needs a live
+database to inspect legacy schemas; offline SQL migration generation is not
+supported. The baseline cannot be downgraded safely. Restore a verified backup
+if a rollback across that revision is required.
+
+### Local Python development
+
+From the backend directory, with your Python virtual environment active,
+install the requirements and set the database URL (example for the local
+Compose database; substitute your own credentials):
+
+```bash
+cd backend
+python -m pip install -r requirements.txt
+export DATABASE_URL='postgresql+psycopg://appuser:change-this-local-password@localhost:5432/loginapp'
+alembic upgrade head
+alembic current
+alembic history
+```
+
+On Windows PowerShell use `$env:DATABASE_URL = 'postgresql+psycopg://...'`
+with your real connection URL instead of `export`. The database must already
+exist. The Alembic CLI does not require a JWT secret; the running API does.
+
+For future schema changes, modify the SQLAlchemy models first, then:
+
+```bash
+alembic revision --autogenerate -m "describe schema change"
+# Review and edit the generated revision, especially data migrations.
+alembic upgrade head
+alembic check
+python -m scripts.generate_schema
+python -m scripts.generate_schema --check
+```
+
+Commit the new migration, updated models and regenerated standalone schema
+together. Never edit an already-applied migration to make a new change.
+
+## Optional sample user accounts (local testing only)
+
+For a development database, set `SEED_DEMO_USERS=true` in `.env` and run
+`docker compose up --build`. Existing accounts can continue to sign in by email.
+Select the role on the login screen and enter the username and password below.
+
+| Username | Password | Role |
+| --- | --- | --- |
+| admin | password@1234 | admin |
+| teacher1 | test@1234 | teacher |
+| teacher2 | test@1234 | teacher |
+| ravi | test | student |
+| neha | test | student |
+| sunil | test | student |
+
+Each demo user's email is `<username>@example.com`. The demo seed stores
+Argon2 password hashes, not plaintext passwords, and creates only missing
+accounts. If a username or email already exists, the existing account remains
+unchanged (even if its password or role differs). The demo admin is seeded
+before the regular bootstrap, so a fresh demo database does not require
+`ADMIN_EMAIL` or `ADMIN_PASSWORD`. A valid `JWT_SECRET` is still required.
+
+The seed is disabled by default. To explicitly seed a running local installation:
+
+```bash
+docker compose exec backend python -m app.seed_users
+```
+
+Do not enable demo users in production; these credentials are public and weak
+by design. Turning the flag off prevents future automatic seeding but does not
+delete existing demo accounts. Use a separate database for real users.
+Only the demo seed bypasses the normal 8-character minimum password requirement;
+admin-created accounts still require at least 8 characters.
+
+## Northflank deployment (Sandbox / test environment)
+
+Use the same GitHub branch and keep local Docker Compose unchanged. Northflank
+can host two application services and one PostgreSQL addon in a project,
+subject to the Sandbox limits. See [Northflank deployment guide](DEPLOY_NORTHFLANK.md)
+for step-by-step setup, secret configuration, private networking, health probes,
+and synthetic load testing with 10, 25, 50, and 100 students.
+
+Cloud traffic flows through one public HTTPS Next.js URL: browser API calls go
+to `/api/...`, and a server-side route handler forwards them to the private
+FastAPI service using the runtime `BACKEND_URL`. This avoids cross-site cookies
+and does not require a public backend or database. All authentication and role
+checks remain in FastAPI. The frontend production Docker stage runs a built
+standalone Next.js server; Docker Compose explicitly selects the development
+stage. If running Next.js directly without Docker, it proxies to
+`http://127.0.0.1:8000` by default. Set `BACKEND_URL` at runtime to override it.
+
+The backend accepts managed `postgresql://` and `postgres://` URLs as well as
+explicit `postgresql+psycopg://` URLs; Alembic uses the same normalization.
+For a small test instance, the defaults are five PostgreSQL pool connections,
+no overflow, a 20-second pool timeout, at most 12 admitted API requests, two simultaneous Argon2 operations, and
+a two-second background expiry interval. See the deployment guide for tuning
+and capacity caveats. These are starting values, not a 100-user guarantee.
