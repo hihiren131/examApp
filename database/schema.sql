@@ -52,8 +52,8 @@ CREATE TABLE exams (
 	PRIMARY KEY (id),
 	CONSTRAINT exam_positive_duration CHECK (duration_minutes > 0),
 	UNIQUE (code),
-	FOREIGN KEY(created_by_id) REFERENCES users (id),
-	FOREIGN KEY(exam_type_code) REFERENCES exam_types (code)
+	FOREIGN KEY(exam_type_code) REFERENCES exam_types (code),
+	FOREIGN KEY(created_by_id) REFERENCES users (id)
 );
 
 CREATE TABLE exam_sections (
