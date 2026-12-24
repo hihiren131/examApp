@@ -25,10 +25,14 @@ def check_student_exam_flow(test, app, admin):
         exam_id = exams[0]["id"]
         test.assertEqual(exams[0]["status"], "available")
         test.assertEqual(exams[0]["question_count"], 7)
+        test.assertEqual(exams[0]["exam_type"], "free")
+        test.assertTrue(exams[0]["allows_retakes"])
+        test.assertEqual(exams[0]["attempt_count"], 0)
         test.assertEqual(exams[0]["available_languages"], ["en", "gu"])
         test.assertEqual(student.post(f"/student/exams/{exam_id}/start", json={"agreed":False}).status_code, 422)
         state = student.post(f"/student/exams/{exam_id}/start", json={"agreed":True}).json()
         test.assertEqual(state["status"], "in_progress")
+        test.assertEqual(state["attempt_number"], 1)
         test.assertEqual(state["language"], "en")
         aid = state["id"]
         path = f"/student/attempts/{aid}"
@@ -73,6 +77,7 @@ def check_student_exam_flow(test, app, admin):
         test.assertEqual(admin.post("/admin/users", json={"email":"another-student@example.com","password":"user-test-password","role":"student"}).status_code, 201)
         test.assertEqual(sign_in(other, "another-student@example.com").status_code, 200)
         test.assertEqual(other.get(path).status_code, 404)
+        test.assertEqual(other.get(f"/student/exams/{exam_id}/attempts").json(), [])
         test.assertEqual(other.post(path+"/response", json={"question_id":qs[0]["id"],"selected_option_ids":[]}).status_code, 404)
         test.assertEqual(other.post(path+"/submit").status_code, 404)
 
@@ -88,7 +93,17 @@ def check_student_exam_flow(test, app, admin):
         test.assertEqual(final["sections"][0]["questions"][1]["awarded_marks"], -0.5)
         test.assertEqual(update(qs[0], selected_option_ids=[]).json()["score"], 0.25)
         test.assertEqual(student.post(path+"/submit").json()["score"], 0.25)
-        test.assertEqual(student.post(f"/student/exams/{exam_id}/start", json={"agreed":True}).json()["status"], "submitted")
+        retake = student.post(f"/student/exams/{exam_id}/start", json={"agreed":True}).json()
+        test.assertEqual(retake["status"], "in_progress")
+        test.assertEqual(retake["attempt_number"], 2)
+        test.assertNotEqual(retake["id"], aid)
+        test.assertEqual(student.get(path).json()["status"], "submitted")
+        test.assertEqual([a["attempt_number"] for a in student.get(f"/student/exams/{exam_id}/attempts").json()], [2, 1])
+        test.assertEqual(student.get("/student/exams").json()[0]["attempt_count"], 2)
+        # Repeated start requests resume the new live attempt, not attempt three.
+        test.assertEqual(student.post(f"/student/exams/{exam_id}/start", json={"agreed":True}).json()["id"], retake["id"])
+        # Previous answers and scores remain untouched.
+        test.assertEqual(student.get(path).json()["score"], 0.25)
 
         second = other.post(f"/student/exams/{exam_id}/start", json={"agreed":True, "language":"gu"}).json()
         test.assertEqual(second["language"], "gu")
