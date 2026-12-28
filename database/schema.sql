@@ -5,6 +5,24 @@
 
 BEGIN;
 
+CREATE TABLE auth_rate_buckets (
+	key VARCHAR(64) NOT NULL,
+	count INTEGER NOT NULL,
+	expires_at INTEGER NOT NULL,
+	PRIMARY KEY (key)
+);
+CREATE INDEX ix_auth_rate_buckets_expires_at ON auth_rate_buckets (expires_at);
+
+CREATE TABLE email_challenges (
+	key VARCHAR(64) NOT NULL,
+	digest VARCHAR(64) NOT NULL,
+	expires_at INTEGER NOT NULL,
+	sent_at INTEGER NOT NULL,
+	attempts INTEGER NOT NULL,
+	PRIMARY KEY (key)
+);
+CREATE INDEX ix_email_challenges_expires_at ON email_challenges (expires_at);
+
 CREATE TABLE exam_types (
 	code VARCHAR(32) NOT NULL,
 	name VARCHAR(80) NOT NULL,
@@ -12,6 +30,13 @@ CREATE TABLE exam_types (
 	requires_access BOOLEAN NOT NULL,
 	PRIMARY KEY (code),
 	UNIQUE (name)
+);
+
+CREATE TABLE security_settings (
+	id SERIAL NOT NULL,
+	enable_otp BOOLEAN DEFAULT 'false' NOT NULL,
+	enable_captcha BOOLEAN DEFAULT 'false' NOT NULL,
+	PRIMARY KEY (id)
 );
 
 CREATE TABLE subjects (
@@ -29,6 +54,12 @@ CREATE TABLE users (
 	id SERIAL NOT NULL,
 	email VARCHAR(320) NOT NULL,
 	username VARCHAR(64),
+	name VARCHAR(120),
+	phone VARCHAR(16),
+	country VARCHAR(2),
+	state VARCHAR(8),
+	email_verified_at TIMESTAMP WITH TIME ZONE,
+	session_version INTEGER DEFAULT '0' NOT NULL,
 	password_hash VARCHAR(512) NOT NULL,
 	role VARCHAR(16) DEFAULT 'student' NOT NULL,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
@@ -153,6 +184,9 @@ CREATE TABLE exam_response_selections (
 	FOREIGN KEY(response_id) REFERENCES exam_responses (id),
 	FOREIGN KEY(option_id) REFERENCES exam_question_options (id)
 );
+
+-- Default optional security settings (disabled for testing).
+INSERT INTO security_settings (id, enable_otp, enable_captcha) VALUES (1, false, false);
 
 -- Built-in exam type policies.
 INSERT INTO exam_types (code, name, allows_retakes, requires_access) VALUES ('free', 'Free', true, false);

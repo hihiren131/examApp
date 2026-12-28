@@ -41,7 +41,7 @@ The browser calls same-origin /api paths, not a public FastAPI address. The Next
 
 | Table | Relationships / purpose |
 |---|---|
-| users | Unique email, optional unique username; password hash and role |
+| users | Unique email, optional unique username; password hash and role; nullable name, E.164 phone, ISO country and subdivision codes (required for signup where applicable); email_verified_at and session_version |
 | subjects | Stable unique code and normalized unique name; description |
 | exam_types | Extensible type codes and policy flags for retakes and access requirements |
 | exams | Unique exam code, exam type FK, duration, publication state, revision, creator |
@@ -51,6 +51,9 @@ The browser calls same-origin /api paths, not a public FastAPI address. The Next
 | exam_attempts | Student/exam unique pair; server start/deadline/submission, status, immutable language (en/gu), score, current question |
 | exam_responses | Unique attempt/question; visited/review flags, outcome, marks |
 | exam_response_selections | Response and selected option FK composite key |
+| security_settings | Singleton admin-managed enable_otp and enable_captcha booleans |
+| email_challenges | Purpose-bound keyed OTP digest, expiry and attempt count |
+| auth_rate_buckets | Keyed persistent fixed-window request counters and CAPTCHA replay reservations |
 | alembic_version | Applied migration revision |
 
 ```mermaid
@@ -68,11 +71,14 @@ erDiagram
     EXAM_QUESTION_OPTIONS ||--o{ EXAM_RESPONSE_SELECTIONS : chosen
 ```
 
-Current migrations: 0001_initial_schema (create/adopt prior schema, roles/subjects/default catalogue); 0002_usernames (optional unique username); 0003_exam_languages (translation fields, saved language and backfill for the seeded practice exam); 0004_exam_types_and_retakes (exam type policies, numbered attempt history and an active-attempt uniqueness index). Backend upgrades before bootstrap. Standalone SQL is a snapshot, not a migration. Apply new revisions with reviewed data backfills and regenerate the snapshot; back up existing data and never remove volumes to upgrade.
+Current migrations: 0001_initial_schema (create/adopt prior schema, roles/subjects/default catalogue); 0002_usernames (optional unique username); 0003_exam_languages (translation fields, saved language and backfill for the seeded practice exam); 0004_exam_types_and_retakes (exam type policies, numbered attempt history and an active-attempt uniqueness index). 0005_student_signup adds nullable profile columns without changing existing data. 0006_auth_security adds verification timestamp, session version, security flags and durable challenge/rate-limit tables. Backend upgrades before bootstrap. Standalone SQL is a snapshot, not a migration. Apply new revisions with reviewed data backfills and regenerate the snapshot; back up existing data and never remove volumes to upgrade.
 
 ## API and concurrency
 
 - /auth/login, /auth/me, /auth/logout: authentication and session.
+- /auth/register: public student-only registration with origin validation and Argon2 password hashing; never accepts a role. /auth/countries and /auth/countries/{country}/states serve pinned pycountry ISO 3166-1/-2 catalogue data (Debian iso-codes); top-level regions only. Phone validation uses phonenumbers. No external service calls are needed for locations. The existing user response omits new profile PII.
+- /auth/security-settings: public flags and public Turnstile site key only. /admin/security-settings: admin-only GET/PUT, current password and origin validation; flags default off, enabling requires configured provider credentials.
+- /auth/signup-code and /auth/reset-code: purpose-specific email OTP delivery via Brevo HTTPS with independent CAPTCHA validation if enabled. /auth/reset-password: verified-student-only, OTP required, increments session version to invalidate previous session cookies.
 - /admin/users: admin-only list/create.
 - /staff/subjects, /staff/exam-types and /staff/exams: staff-only subject/type catalogue, draft, revision, publish, return to draft, duplicate.
 - /student/exams and /student/attempts: student-only listing, start/resume, past attempt history, response and submission, results scoped to owner. Paid exams are locked until entitlement is implemented.

@@ -26,7 +26,7 @@ Next.js + React frontend, FastAPI backend and PostgreSQL database.
 | Create accounts (all three roles) | Yes | No | No |
 | Manage subjects | Yes | Yes | No |
 | Create/edit/publish exams | Yes | Yes | No |
-| Public registration | No | No | No |
+| Public registration (student accounts only) | — | — | Yes |
 
 The student dashboard includes timed exams and results. Admins and teachers have subject and exam authoring dashboards. Course and subscription functions are not implemented yet.
 
@@ -36,8 +36,8 @@ The student dashboard includes timed exams and results. Admins and teachers have
 2. Open the project directory in a terminal. Copy `.env.example` to `.env` (Windows PowerShell: `Copy-Item .env.example .env`; macOS/Linux: `cp .env.example .env`).
 3. Set `ADMIN_EMAIL` and your own `ADMIN_PASSWORD` (8–128 characters) in `.env`. Set `JWT_SECRET` to a long, random string (at least 32 characters). For example, generate one with Python: `python -c "import secrets; print(secrets.token_hex(32))"`. Keep these secrets private.
 4. Run `docker compose up --build`.
-5. Open http://localhost:3000; choose **Admin** and sign in with the administrator credentials you configured (email, or optional `ADMIN_USERNAME`).
-6. Create teacher, student or additional admin accounts under **User management**. New accounts can sign in by choosing their corresponding role.
+5. Open http://localhost:3000; sign in with the administrator credentials you configured (email, or optional `ADMIN_USERNAME`).
+6. Create teacher, student or additional admin accounts under **User management**. New accounts can sign in; the server determines their role.
 
 The first admin is created automatically only if no admin exists. Changing the bootstrap password later does not reset an existing admin's password. You can clear the bootstrap password from the environment after the initial account exists. The initial password for each created account is set by the admin; no email, forced rotation or reset functionality is included yet.
 
@@ -49,14 +49,14 @@ If you ran version 1, keep using its original Compose project name and database 
 
 ## API
 
-- `POST /auth/login` — identifier (username or email), password and role; legacy `email` and `username` request keys are also accepted
+- `POST /auth/login` — identifier (username or email) and password; legacy `email` and `username` request keys are also accepted
 - `GET /auth/me` — authenticated user's actual database role
 - `POST /auth/logout` — removes session cookie
 - `GET /admin/users` — admin-only account list
 - `POST /admin/users` — admin-only account creation, with email, optional username, password and role
 - `GET /health` — health endpoint
 
-Unauthorized requests receive HTTP 401, authenticated non-admin users receive HTTP 403 on admin endpoints. The selected login role is verified against the database; selecting Admin cannot elevate privileges. Passwords are hashed with Argon2. The signed session cookie is HTTP-only.
+Unauthorized requests receive HTTP 401, authenticated non-admin users receive HTTP 403 on admin endpoints. The server derives the role from the authenticated account; an optional legacy role hint cannot elevate privileges. Passwords are hashed with Argon2. The signed session cookie is HTTP-only.
 
 ## Before production
 
@@ -353,7 +353,7 @@ together. Never edit an already-applied migration to make a new change.
 
 For a development database, set `SEED_DEMO_USERS=true` in `.env` and run
 `docker compose up --build`. Existing accounts can continue to sign in by email.
-Select the role on the login screen and enter the username and password below.
+Enter the username and password below; the server detects the role.
 
 | Username | Password | Role |
 | --- | --- | --- |
@@ -426,3 +426,73 @@ Alembic `0004_exam_types_and_retakes` removes the old one-attempt unique constra
 
 ### Unified sign-in
 All account types sign in using username or email and password. The server determines the role from the authenticated account and the UI opens the appropriate dashboard. Older API clients may still supply a matching role; it never grants privileges.
+
+### Student self-registration
+
+On the login page, select **Create a student account**. Username (3–64 characters),
+full name in English (letters, spaces, periods, apostrophes or hyphens), email, phone, password (12–128 characters), and country are required. Signup has no language selector; question language is selected only when starting an exam.
+Confirm the password in the UI; a state/region is required when the country has
+ISO subdivisions. India and Gujarat are preselected. The server validates all
+fields, normalizes email and username, stores phones in E.164, and creates only
+students. No role selection is accepted. A successful registration returns to sign-in.
+
+`GET /auth/countries` and `GET /auth/countries/{country}/states` return code/name
+lists from [pycountry](https://pypi.org/project/pycountry/24.6.1/) (Debian iso-codes,
+ISO 3166-1/-2), using the same source for server-side validation. No third-party
+runtime requests or API credentials are needed; update the pinned package to
+refresh the catalogue. Phone validation uses the pinned phonenumbers library.
+Email and phone format validation does not establish ownership. Optional email OTP verification, CAPTCHA and registration abuse controls are described below; phone ownership verification remains follow-up work.
+
+`POST /auth/register` accepts username, name, email, phone, password, country
+(two-letter ISO code), and state (ISO subdivision code or null if unavailable).
+Duplicate normalized usernames or emails return 409. Successful creation returns
+201 with the standard user response (no password/profile PII or session cookie).
+Alembic revision `0005_student_signup` adds nullable profile columns for existing
+users; new public registrations enforce required fields in the API. Existing
+accounts can still sign in without filling the new fields. Take a verified
+database backup before hosted migration.
+
+
+### Optional authentication security (test environment)
+
+From **User management → Authentication security**, an admin may independently set
+`enable_otp` and `enable_captcha` after confirming their password.
+Both are initially false; update through the admin UI, never from a public client.
+Enabling a flag requires corresponding provider credentials in the backend environment.
+Disable protections only for controlled testing; current feature flags are read
+server-side for each protected operation. A user with an old page may need to refresh
+if settings change while the form is open.
+
+- OTP: Brevo transactional HTTPS API; configure `BREVO_API_KEY` and
+  `BREVO_SENDER_EMAIL` (verified sender). No domain purchase is needed for local
+  tests; successful real delivery without an owned domain depends on Brevo's sender
+  approval and recipient deliverability. Railway's trial SMTP restriction is avoided.
+- CAPTCHA: configure `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`.
+  Register the actual Railway frontend hostname in Cloudflare Turnstile. The site
+  key is public; the secret and Brevo key are backend-only. The server validates
+  action and hostname; each token is reserved once locally.
+- With both false, all signup and login flows work without external services.
+  Password recovery is disabled when OTP is off, never bypassed.
+- OTP on: signups require a valid six-digit code for that email (5 minutes, 5
+  guesses, 60 seconds between sends). Existing accounts are not retroactively
+  marked verified; self-service recovery is for email-verified students only.
+  Staff/legacy accounts must contact an administrator. Successful reset invalidates
+  earlier sessions. Email OTP is verification/recovery, not strong MFA.
+- CAPTCHA on: sign-in, signup, OTP send/resend, and password reset require fresh
+  action-specific tokens. Authenticated exam flows never require CAPTCHA.
+- Rate limits are independent of flags: five sign-in attempts per account per
+  fixed five-minute window (cleared on successful login), 200 login requests per
+  IP per five minutes, signup/recovery counters, five OTP requests per email per
+  hour, 30 per IP per hour and a global limit of 250 sends per day. Railway must
+  keep the backend private, and the Next.js proxy forwards only its ingress
+  X-Real-IP for the hosted IP limit. Configure stricter limits before production.
+- Logs include event types and internal user IDs, not passwords, OTPs, raw
+  emails, tokens or provider secrets. Authentication is still not production-hardened:
+  review account-enumeration timing, provider failures, abuse/monitoring, backup
+  and concurrent PostgreSQL behavior before external exposure.
+
+Use an isolated local database for tests. Provider calls are mocked in automated
+tests, not bypassed via a publicly accessible fixed OTP. There is no debug OTP
+endpoint. Before enabling both switches on Railway, configure provider variables
+and complete a real email delivery/CAPTCHA smoke test while retaining admin access.
+Migration `0006_auth_security` is additive; back up the database before deploying.

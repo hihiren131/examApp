@@ -4,7 +4,7 @@ Status as of 24 December 2026. Items below are proposed priorities; no dates, co
 
 ## Completed MVP
 
-- [x] Three roles, admin-only account creation
+- [x] Three roles, admin-managed accounts and public student-only signup
 - [x] Prefilled subject catalogue and staff subject editing
 - [x] Staff exam builder, draft, publish, duplicate
 - [x] Single/multiple-select MCQs, per-question positive/negative marks
@@ -24,7 +24,7 @@ Status as of 24 December 2026. Items below are proposed priorities; no dates, co
 
 ## P1 — Candidate features, pending requirements
 
-- [ ] User editing, password reset/rotation, deactivate/reactivate and account lifecycle.
+- [ ] Phone ownership verification, production security review (email OTP/CAPTCHA/rate limits prepared), user editing, staff-managed password reset/rotation, deactivate/reactivate and account lifecycle.
 - [ ] Teacher ownership/assignment permissions and access policy.
 - [ ] Exam scheduling, exam assignment/batches and publish/unpublish policy.
 - [x] Configurable exam type policies and sequential free retakes with history.

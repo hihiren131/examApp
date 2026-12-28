@@ -27,6 +27,10 @@ services:
       COOKIE_SECURE: "false"
       SEED_DEMO_EXAM: ${SEED_DEMO_EXAM:-true}
       SEED_DEMO_USERS: ${SEED_DEMO_USERS:-false}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:

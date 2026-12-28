@@ -48,6 +48,9 @@ def render_schema() -> str:
             statements.append(str(CreateIndex(index).compile(dialect=dialect)).strip() + ";")
         statements.append("")
 
+    statements.append("-- Default optional security settings (disabled for testing).")
+    statements.append("INSERT INTO security_settings (id, enable_otp, enable_captcha) VALUES (1, false, false);")
+    statements.append("")
     statements.append("-- Built-in exam type policies.")
     for code, name, allows_retakes, requires_access in (
         ("free", "Free", True, False),

@@ -8,13 +8,14 @@ A web application for conducting online practice examinations, initially for app
 
 | Capability | Admin | Teacher | Student |
 |---|---|---|---|
-| Sign in/out using username or email and selected role | Yes | Yes | Yes |
-| Create/list user accounts | Yes | No | No |
+| Sign in/out using username or email | Yes | Yes | Yes |
+| Create/list user accounts (staff management) | Yes | No | No |
+| Public self-registration (student role only) | — | — | Yes |
 | View/add/edit subject catalogue | Yes | Yes | No |
 | Create/edit/duplicate/publish exams | Yes | Yes | No |
 | View published exams, attempt and receive own results | No | No | Yes |
 
-There is no public registration. Admin creates accounts and assigns one of the three roles. The server verifies both credentials and stored role. Teachers currently share all staff-managed subjects and exams; teacher ownership restrictions and account management beyond creation/listing are not implemented.
+Public signup creates only student accounts; only administrators can create accounts with other roles. The server verifies credentials and determines the stored role. Signup requires unique case-normalized username and email, full name in English (A–Z, spaces, periods, apostrophes or hyphens), phone, password (12–128 characters), country, and a state/region when ISO subdivisions exist. Signup and account screens are English-only; language selection is limited to exam content. India (IN) and Gujarat (IN-GJ) are selected initially; the country controls the state list. Phone numbers are validated and stored in E.164 format. Existing accounts retain optional profile fields and can still sign in. An administrator may independently enable or disable email OTP and CAPTCHA (default off in the test environment). When OTP is enabled, new student signups require an expiring, one-use email code before account creation; when disabled, new email addresses are not marked verified. Password recovery is available only for verified students while OTP is enabled, and always requires proof of email ownership. Existing and staff-created accounts may sign in as before; they are not implicitly verified. Phone ownership verification is not implemented. CAPTCHA applies to public sign-in, registration, code requests and password recovery, not authenticated exam actions. Rate limits remain in force regardless of switches. Only an administrator confirming their own password can change the security flags. Teachers currently share all staff-managed subjects and exams; teacher ownership restrictions and account management beyond creation/listing are not implemented.
 
 ## Subject catalogue
 

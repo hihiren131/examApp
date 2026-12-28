@@ -11,6 +11,8 @@ import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from jwt import InvalidTokenError
 from pwdlib import PasswordHash
 from pydantic import AliasChoices, BaseModel, EmailStr, Field
@@ -21,6 +23,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError, TimeoutError as Pool
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from .database import application_engine, bounded_int
+from .registration import COUNTRIES, Registration, country_options, state_options
 JWT_SECRET = os.environ["JWT_SECRET"]
 if len(JWT_SECRET) < 32:
     raise RuntimeError("JWT_SECRET must be at least 32 characters long.")
@@ -61,6 +64,12 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True, nullable=False)
     username: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str | None] = mapped_column(String(120))
+    phone: Mapped[str | None] = mapped_column(String(16))
+    country: Mapped[str | None] = mapped_column(String(2))
+    state: Mapped[str | None] = mapped_column(String(8))
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    session_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False, server_default="student")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -78,6 +87,7 @@ class LoginRequest(BaseModel):
     identifier: str = Field(min_length=1, max_length=320, validation_alias=AliasChoices("identifier", "username", "email"))
     password: str = Field(min_length=1, max_length=128)
     role: Role | None = None  # Optional legacy client hint; never grants privileges.
+    captcha_token: str | None = Field(default=None, max_length=2048)
 
 
 class UserOut(BaseModel):
@@ -155,6 +165,28 @@ async def limit_in_flight(request: Request, call_next):
         return await call_next(request)
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/auth/") or request.url.path == "/admin/security-settings":
+        # Pydantic includes raw input (including password/PII) in validation errors.
+        # Only return the field and message, not the input or exception context.
+        fields = {"username": "Username", "name": "Full name", "email": "Email",
+                  "phone": "Phone", "password": "Password", "country": "Country",
+                  "state": "State / region", "otp": "Verification code", "captcha_token": "Human verification"}
+        details = []
+        for error in exc.errors():
+            field = next((part for part in error["loc"] if part in fields), None)
+            message = error["msg"].removeprefix("Value error, ")
+            if error["type"] == "extra_forbidden":
+                message = "Unexpected signup field."
+            elif field:
+                message = f"{fields[field]}: {message}"
+            details.append({"loc": ["body", field] if field else ["body"],
+                            "msg": message, "type": error["type"]})
+        return JSONResponse({"detail": details}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
+
+
 @app.exception_handler(PoolTimeout)
 async def pool_unavailable(request: Request, exc: PoolTimeout):
     return JSONResponse({"detail": "The exam service is busy. Please retry."}, status_code=503)
@@ -171,10 +203,10 @@ def get_db():
         yield db
 
 
-def make_token(user_id: int) -> str:
+def make_token(user_id: int, session_version: int = 0) -> str:
     now = datetime.now(timezone.utc)
     return jwt.encode(
-        {"sub": str(user_id), "iat": now, "exp": now + timedelta(hours=12)},
+        {"sub": str(user_id), "iat": now, "exp": now + timedelta(hours=12), "sv": session_version},
         JWT_SECRET, algorithm="HS256",
     )
 
@@ -191,6 +223,8 @@ def require_user(request: Request, db: Session = Depends(get_db)) -> User:
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(401, "User no longer exists.")
+    if payload.get("sv", 0) != user.session_version:
+        raise HTTPException(401, "Session expired. Please log in.")
     return user
 
 
@@ -200,8 +234,8 @@ def require_admin(user: User = Depends(require_user)) -> User:
     return user
 
 
-def set_session_cookie(response: Response, user_id: int):
-    response.set_cookie(COOKIE_NAME, make_token(user_id), httponly=True,
+def set_session_cookie(response: Response, user_id: int, session_version: int = 0):
+    response.set_cookie(COOKIE_NAME, make_token(user_id, session_version), httponly=True,
                         secure=COOKIE_SECURE, samesite="lax", max_age=43200, path="/")
 
 
@@ -220,20 +254,68 @@ def readiness():
     return {"status": "ready"}
 
 
+@app.get("/auth/countries")
+def signup_countries():
+    return country_options()
+
+
+@app.get("/auth/countries/{country}/states")
+def signup_states(country: str):
+    if country not in COUNTRIES:
+        raise HTTPException(404, "Country not found.")
+    return state_options(country)
+
+
+@app.post("/auth/register", response_model=UserOut, status_code=201, dependencies=[Depends(verify_origin)])
+def register(data: Registration, request: Request, db: Session = Depends(get_db)):
+    otp, captcha = security.settings()
+    security.rate_limit("signup_ip", security.source_ip(request), 100, 300)
+    security.verify_captcha(captcha, data.captcha_token, "signup")
+    security.rate_limit("signup_email", data.email.lower(), 10, 300)
+    with hash_slots:
+        hashed = password_hash.hash(data.password)
+    if otp:
+        security.consume_code(db, data.email.lower(), data.otp, "signup")
+    user = User(
+        email=data.email.lower(), username=data.username.lower(), name=data.name,
+        email_verified_at=datetime.now(timezone.utc) if otp else None,
+        phone=data.phone, country=data.country, state=data.state,
+        password_hash=hashed, role=Role.STUDENT.value,
+    )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "An account with this email or username already exists.")
+    db.refresh(user)
+    security.audit("signup_created", user.id)
+    # Registration never replaces an existing session; sign in separately.
+    return user_out(user)
+
+
 @app.post("/auth/login", response_model=UserOut, dependencies=[Depends(verify_origin)])
-def login(data: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def login(data: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    _, captcha = security.settings()
+    security.rate_limit("login_ip", security.source_ip(request), 200, 300)
+    security.verify_captcha(captcha, data.captcha_token, "login")
     identifier = data.identifier.strip().lower()
     match = User.email == identifier if "@" in identifier else User.username == identifier
     user = db.scalar(select(User).where(match))
     # Copy the values and release the DB connection before expensive hashing.
     result = user_out(user) if user else None
     stored_hash = user.password_hash if user else dummy_hash
+    session_version = user.session_version if user else 0
+    rate_identity = f"user:{user.id}" if user else f"unknown:{identifier}"
     db.rollback()
+    security.rate_limit("login_account", rate_identity, 5, 300)
     with hash_slots:
         valid_password = password_hash.verify(data.password, stored_hash)
     if not result or not valid_password or (data.role is not None and result.role != data.role):
+        security.audit("login_failed")
         raise HTTPException(401, "Incorrect username, email or password.")
-    set_session_cookie(response, result.id)
+    security.clear_rate("login_account", rate_identity, 300)
+    set_session_cookie(response, result.id, session_version)
     return result
 
 
@@ -269,6 +351,7 @@ def create_user(data: Credentials, admin: User = Depends(require_admin), db: Ses
     return user_out(user)
 
 
-from . import exams, authoring
+from . import exams, authoring, security
+app.include_router(security.router)
 app.include_router(exams.router)
 app.include_router(authoring.router)

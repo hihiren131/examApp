@@ -4,6 +4,10 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Added independently admin-controlled OTP and CAPTCHA flags (off by default), Brevo delivery, Turnstile validation, security audit events, durable throttling and verified-student password recovery. Migration 0006 preserves existing user data and sessions.
+
+- Added public student-only signup, responsive validated English-only form and name validation, ISO country/state selections defaulting to India/Gujarat, canonical phone validation, and additive Alembic revision 0005 for profile fields.
+
 - Restyled the active student exam to match the reference test interface: full-window layout, compact blue tabs, plain answer options, bottom controls and a light-blue exam-wide navigator.
 
 - Question navigator now displays all exam questions with continuous numbering across sections; selecting a question activates its section while preserving status colours and saved answers.

@@ -33,6 +33,11 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
       if (value !== null) headers.set(name, value);
     }
 
+    // Railway's public ingress supplies X-Real-IP; never forward a client
+    // supplied x-exam-client-ip or arbitrary X-Forwarded-For chain.
+    const edgeIp = request.headers.get("x-real-ip");
+    if (edgeIp) headers.set("x-exam-client-ip", edgeIp);
+
     const upstream = await fetch(target, {
       method: request.method,
       headers,
@@ -46,6 +51,8 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
       return jsonError(502, "Unexpected API redirect.");
     }
     const responseHeaders = new Headers({ "Cache-Control": "no-store" });
+    const retryAfter = upstream.headers.get("retry-after");
+    if (retryAfter) responseHeaders.set("Retry-After", retryAfter);
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);
     for (const cookie of upstream.headers.getSetCookie()) responseHeaders.append("set-cookie", cookie);

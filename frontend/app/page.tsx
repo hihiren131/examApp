@@ -3,6 +3,8 @@ import { FormEvent, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import StudentExams from "./components/StudentExams";
 import StaffDashboard from "./components/StaffDashboard";
+import SignupForm from "./components/SignupForm";
+import { Captcha, PasswordRecovery, SecurityAdmin, SecuritySettings } from "./components/AuthSecurity";
 
 type Role = "admin" | "teacher" | "student";
 type User = { id: number; email: string; username: string | null; role: Role };
@@ -50,6 +52,7 @@ function AdminDashboard({ user }: { user: User }) {
       <h1>User management</h1>
       <p className="sub">Create and view admin, teacher and student accounts.</p>
     </div>
+    <SecurityAdmin/>
     <div className="admin-grid">
       <section className="section-card">
         <h2>Create account</h2>
@@ -84,31 +87,44 @@ export default function Home() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [checking, setChecking] = useState(true);
+  const [signup, setSignup] = useState(false);
+  const [recovery, setRecovery] = useState(false);
+  const [settings, setSettings] = useState<SecuritySettings | null>(null);
+  const [settingsError, setSettingsError] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaReset, setCaptchaReset] = useState(0);
+  async function loadSettings() {
+    setSettingsError(false);
+    try { setSettings(await api<SecuritySettings>("/auth/security-settings")); }
+    catch { setSettingsError(true); setSettings(null); }
+  }
+  const [signupNotice, setSignupNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
     api<User>("/auth/me").then(setUser).catch(() => setUser(null)).finally(() => setChecking(false));
+    void loadSettings();
   }, []);
 
   async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setMessage(""); setBusy(true);
+    event.preventDefault(); setMessage(""); setSignupNotice(""); setBusy(true);
     try {
-      setUser(await api<User>("/auth/login", { method: "POST", body: JSON.stringify({ identifier, password }) }));
+      setUser(await api<User>("/auth/login", { method: "POST", body: JSON.stringify({ identifier, password, captcha_token: captchaToken || null }) }));
       setPassword("");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to sign in."); }
-    finally { setBusy(false); }
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to sign in."); void loadSettings(); }
+    finally { setBusy(false); setCaptchaToken(""); setCaptchaReset(v => v + 1); }
   }
 
   async function logout() {
     setBusy(true); setMessage("");
-    try { await api("/auth/logout", { method: "POST" }); setUser(null); setPassword(""); }
+    try { await api("/auth/logout", { method: "POST" }); setUser(null); setPassword(""); void loadSettings(); }
     catch (error) { setMessage(error instanceof Error ? error.message : "Unable to log out."); }
     finally { setBusy(false); }
   }
 
   return <main className="page">
-    <section className={`panel ${user?.role === "student" ? "student-panel" : user ? "staff-panel" : ""}`}>
+    <section className={`panel ${user?.role === "student" ? "student-panel" : user ? "staff-panel" : signup ? "signup-panel" : ""}`}>
       <header className="header">
         <div className="brand"><div className="brandIcon">E</div><span>exam<span className="brandAccent">App</span></span></div>
         {user && <button className="secondary" onClick={logout} disabled={busy}>{busy ? "Please wait…" : "Log out"}</button>}
@@ -119,6 +135,12 @@ export default function Home() {
         {user.role === "student" ? <StudentExams/> : <StaffDashboard role={user.role} users={user.role === "admin" ? <AdminDashboard user={user}/> : undefined}/>}
         {message && <p className="message" role="alert">{message}</p>}
       </div> :
+      !settings ? <div className="content"><p role="status">{settingsError ? "Could not load security settings." : "Loading security settings…"}</p>{settingsError && <button className="secondary" onClick={loadSettings}>Retry</button>}</div> :
+      recovery ? <PasswordRecovery settings={settings} onBack={() => { setRecovery(false); void loadSettings(); }}/> :
+      signup ? <SignupForm settings={settings} onBack={() => { setSignup(false); setMessage(""); void loadSettings(); }} onSuccess={newUsername => {
+        setSignup(false); setIdentifier(newUsername); setPassword(""); setMessage("");
+        setSignupNotice("Your student account is ready. Sign in to continue.");
+      }}/> :
       <div className="content">
         <h1>Sign in</h1>
         <p className="sub">Enter your username or email and password to continue.</p>
@@ -127,10 +149,13 @@ export default function Home() {
           <input id="identifier" type="text" autoComplete="username" placeholder="Username or email" value={identifier} onChange={e => setIdentifier(e.target.value)} maxLength={320} required disabled={busy}/>
           <label htmlFor="password">Password</label>
           <input id="password" type="password" autoComplete="current-password" placeholder="Enter your password" value={password} onChange={e => setPassword(e.target.value)} minLength={1} maxLength={128} required disabled={busy}/>
-          <button className="primary" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+          <Captcha settings={settings} action="login" onToken={setCaptchaToken} reset={captchaReset}/>
+          <button className="primary" disabled={busy || (settings.enable_captcha && !captchaToken)}>{busy ? "Signing in…" : "Sign in"}</button>
         </form>
         {message && <p className="message" role="alert">{message}</p>}
-        <p className="switch">Need an account? Contact your administrator.</p>
+        {signupNotice && <p className="message success" role="status">{signupNotice}</p>}
+        {settings.enable_otp && <p className="switch"><button type="button" className="link" disabled={busy} onClick={() => { setRecovery(true); setMessage(""); setPassword(""); setCaptchaToken(""); }}>Forgot password?</button></p>}
+        <p className="switch">Need an account? <button type="button" className="link" onClick={() => { setSignup(true); setMessage(""); setPassword(""); setSignupNotice(""); setCaptchaToken(""); void loadSettings(); }} disabled={busy}>Create a student account</button></p>
       </div>}
     </section>
   </main>;

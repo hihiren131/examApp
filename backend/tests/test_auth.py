@@ -46,7 +46,7 @@ class RoleAccessTests(unittest.TestCase):
                 with TestClient(app) as admin:
                     self.assertEqual(admin.get("/admin/users").status_code, 401)
                     data = {"email": "owner@example.com", "password": "admin-test-password", "role": "admin"}
-                    self.assertEqual(admin.post("/auth/register", json=data).status_code, 404)
+                    self.assertEqual(admin.post("/auth/register", json=data).status_code, 422)
                     self.assertEqual(admin.post("/admin/users", json=data).status_code, 401)
                     self.assertEqual(admin.post("/auth/login", json={**data, "role": "student"}).status_code, 401)
                     response = admin.post("/auth/login", json={k:v for k,v in data.items() if k != "role"})
@@ -93,6 +93,57 @@ class RoleAccessTests(unittest.TestCase):
                 with TestClient(app) as restarted:
                     self.assertEqual(restarted.post("/auth/login", json=data).status_code, 200)
                     self.assertEqual(len(restarted.get("/admin/users").json()), 6)
+                    # Public signup creates only students with validated profile fields.
+                    with TestClient(app) as guest:
+                        countries = guest.get("/auth/countries").json()
+                        self.assertGreaterEqual(len(countries), 249)
+                        self.assertIn({"code": "IN", "name": "India"}, countries)
+                        india = guest.get("/auth/countries/IN/states").json()
+                        self.assertEqual(len(india), 36)
+                        self.assertIn({"code": "IN-GJ", "name": "Gujarat"}, india)
+                        self.assertIn({"code": "US-CA", "name": "California"}, guest.get("/auth/countries/US/states").json())
+                        self.assertEqual(guest.get("/auth/countries/AQ/states").json(), [])
+                        self.assertEqual(guest.get("/auth/countries/XX/states").status_code, 404)
+                        signup = dict(username="NewStudent", name=" Test Student ", email="newstudent@example.com",
+                                      phone="9876543210", password="local-signup-test-password",
+                                      country="IN", state="IN-GJ")
+                        for field in ("username", "name", "email", "phone", "password", "country", "state"):
+                            invalid = {k: v for k, v in signup.items() if k != field}
+                            response = guest.post("/auth/register", json=invalid)
+                            self.assertEqual(response.status_code, 422, field)
+                            self.assertNotIn(signup["password"], response.text)
+                        for invalid in ({"username": "x"}, {"name": "123"}, {"name": "પરીક્ષા વિદ્યાર્થી"}, {"name": "Test🙂"}, {"email": "not-email"},
+                                        {"phone": "12345"}, {"password": "short"}, {"country": "XX"},
+                                        {"state": "US-CA"}, {"role": "admin"}, {"role": "teacher"}):
+                            response = guest.post("/auth/register", json={**signup, **invalid})
+                            self.assertEqual(response.status_code, 422, response.text)
+                            self.assertNotIn(signup["password"], response.text)
+                        self.assertEqual(guest.post("/auth/register", json=signup,
+                            headers={"Origin": "https://untrusted.example"}).status_code, 403)
+                        self.assertEqual(guest.get("/auth/me").status_code, 401)
+                        response = guest.post("/auth/register", json=signup)
+                        self.assertEqual(response.status_code, 201, response.text)
+                        self.assertEqual(response.json()["role"], "student")
+                        self.assertEqual(response.json()["username"], "newstudent")
+                        self.assertNotIn("password", response.text)
+                        self.assertNotIn("phone", response.json())
+                        self.assertNotIn("set-cookie", response.headers)
+                        self.assertEqual(guest.post("/auth/register", json={**signup,
+                            "email": "different@example.com", "username": "NEWSTUDENT"}).status_code, 409)
+                        self.assertEqual(guest.post("/auth/register", json={**signup,
+                            "email": "NEWSTUDENT@example.com", "username": "different"}).status_code, 409)
+                        self.assertEqual(guest.post("/auth/login", json={
+                            "identifier": signup["username"], "password": signup["password"]
+                        }).status_code, 200)
+                        self.assertEqual(guest.get("/admin/users").status_code, 403)
+                    with SessionLocal() as db:
+                        registered = db.scalar(select(User).where(User.username == "newstudent"))
+                        self.assertEqual((registered.name, registered.phone, registered.country, registered.state),
+                                         ("Test Student", "+919876543210", "IN", "IN-GJ"))
+                        self.assertTrue(password_hash.verify(signup["password"], registered.password_hash))
+                        legacy = db.scalar(select(User).where(User.email == "existing@example.com"))
+                        self.assertIsNone(legacy.name)
+                        self.assertIsNone(legacy.country)
             finally:
                 engine.dispose()
 
