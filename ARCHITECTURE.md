@@ -116,3 +116,5 @@ Migration 0008 adds `exam_categories.active` and `previous_papers` (category FK,
 
 ### Expanded sample content
 The idempotent sample seeder adds practice-02 using existing exam tables; no migration/schema changes. It reuses or adds Gujarati/English subjects, preserves practice-01 intact, and copies its category association if present. The startup transaction uses a PostgreSQL advisory lock; the sample opt-in flag controls fresh installation creation.
+
+The sample content versions are distinguished by their stable codes. When practice-02 exists, APIs expose it as Sample test; practice-01 is retired for new starts and shown in My exams only when the student has prior attempts. Existing course references and original questions/results are retained; new courses cannot reference the retired sample. No schema changes.

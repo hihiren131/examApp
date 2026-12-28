@@ -17,6 +17,7 @@ type Exam = {
   id: number; title: string; description: string; duration_minutes: number; question_count: number;
   maximum_marks: number; sections: { id: number; title: string; question_count: number }[];
   status: Status; attempt_id: number | null; available_languages: Language[]; language: Language | null;
+  is_sample: boolean; sample_retired: boolean;
   exam_type: string; exam_type_name: string; allows_retakes: boolean; requires_access: boolean; attempt_count: number;
 };
 type Attempt = {
@@ -194,7 +195,7 @@ export default function StudentExams({filterExamId=null}:{filterExamId?:number|n
   }
   function submit(){if(attempt)void action(()=>api<Attempt>(`/student/attempts/${attempt.id}/submit`,{method:"POST"}));}
 
-  if(attempt&&attempt.status!=="in_progress")return <Result attempt={attempt} back={back} retake={chosen?.allows_retakes?()=>prepareRetake(chosen):undefined}/>;
+  if(attempt&&attempt.status!=="in_progress")return <Result attempt={attempt} back={back} retake={attempt.allows_retakes&&chosen?.allows_retakes?()=>prepareRetake(chosen):undefined}/>;
   if(attempt){
     const all=attempt.sections.flatMap(s=>s.questions);
     const q=all.find(x=>x.id===attempt.current_question_id)||all[0];
@@ -274,11 +275,11 @@ export default function StudentExams({filterExamId=null}:{filterExamId?:number|n
     {message&&<p className="message" role="alert">{message}</p>}
     {loading?<p role="status">Loading exams…</p>:exams.filter(e=>filterExamId===null||e.id===filterExamId).length===0?<section className="exam-surface"><p>No published exams are available yet.</p></section>:<div className="exam-cards">{exams.filter(e=>filterExamId===null||e.id===filterExamId).map(exam=><article className="exam-surface exam-list-card" key={exam.id}>
       <div className="exam-card-status"><span className={`exam-pill ${exam.status}`}>{exam.status==="available"?"Available":exam.status==="in_progress"?"In progress":"Completed"}</span><span className={`exam-type-tag ${exam.requires_access?"paid":"free"}`}>{exam.exam_type_name}</span></div>
-      <h2>{exam.title}</h2><p className="sub">{exam.description}</p>
+      <h2>{exam.title}</h2><p className="sub">{exam.sample_retired?"Previous attempts are available for review. Start the current sample test for a new attempt.":exam.description}</p>
       <div className="exam-facts"><div><strong>{exam.duration_minutes} min</strong><span>Duration</span></div><div><strong>{exam.question_count}</strong><span>Questions</span></div><div><strong>{number(exam.maximum_marks)}</strong><span>Marks</span></div></div>
       <p className="exam-muted">{exam.sections.map(s=>s.title).join(" · ")}{exam.attempt_count>0?` · ${exam.attempt_count} attempt(s)`:""}</p>
       <div className="exam-card-actions">
-        {exam.requires_access?<button className="secondary" disabled>Requires access · Coming soon</button>:exam.status==="available"?<button className="primary" disabled={busy} onClick={()=>void openExam(exam)}>View instructions</button>:exam.status==="in_progress"?<button className="primary" disabled={busy} onClick={()=>void openExam(exam)}>Resume exam</button>:<>
+        {exam.requires_access?<button className="secondary" disabled>Requires access · Coming soon</button>:exam.status==="available"?<button className="primary" disabled={busy} onClick={()=>void openExam(exam)}>{exam.is_sample?"Try sample test":"View instructions"}</button>:exam.status==="in_progress"?<button className="primary" disabled={busy} onClick={()=>void openExam(exam)}>Resume exam</button>:<>
           <button className="secondary" disabled={busy} onClick={()=>void openExam(exam)}>Last result</button>
           {exam.allows_retakes&&<button className="primary" disabled={busy} onClick={()=>prepareRetake(exam)}>Retake free exam</button>}
         </>}

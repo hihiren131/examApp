@@ -6,7 +6,7 @@ import StudentExams from "./StudentExams";
 
 export type Category = {id:number;name:string;description:string;active:boolean};
 export type PreviousPaper = {id:number;category_id:number;title:string;year:number;source_name:string;source_url:string;published:boolean};
-export type ExamCard = {id:number;title:string;description:string;duration_minutes:number;question_count:number;requires_access:boolean;published:boolean;category_id:number|null};
+export type ExamCard = {id:number;title:string;description:string;duration_minutes:number;question_count:number;requires_access:boolean;published:boolean;category_id:number|null;is_sample:boolean;sample_retired:boolean};
 export type Course = {id:number;title:string;description:string;category_id:number;access_type:"free"|"paid";published:boolean;revision:number;exam_ids:number[]};
 export type CatalogueTarget = {examId?:number;courseId?:number};
 export type CatalogueData = {categories:Category[];exams:ExamCard[];courses:Course[];papers:PreviousPaper[];enrolled_ids?:number[];completed_exam_ids?:number[];in_progress_exam_ids?:number[]};
@@ -27,7 +27,7 @@ function ExamTile({exam,onOpen,completed=false,active=false}:{exam:ExamCard;onOp
     <div className="catalogue-tile-meta"><Access paid={exam.requires_access}/>{active?<span>In progress</span>:completed?<span>Completed</span>:null}</div>
     <h3>{exam.title}</h3>{exam.description&&<p>{exam.description}</p>}
     <div className="catalogue-facts"><span>{exam.question_count} questions</span><span>{exam.duration_minutes} min</span></div>
-    <button className="catalogue-outline" onClick={onOpen} disabled={exam.requires_access&&!active&&!completed}>{active?"Resume exam":completed?"View exam & results":exam.requires_access?"Access coming soon":"View exam"}</button>
+    <button className="catalogue-outline" onClick={onOpen} disabled={(exam.requires_access||exam.sample_retired)&&!active&&!completed}>{active?"Resume exam":completed?"View exam & results":exam.sample_retired?"Previous sample (retired)":exam.requires_access?"Access coming soon":exam.is_sample?"Try sample test":"View exam"}</button>
   </article>;
 }
 
@@ -51,7 +51,7 @@ function Browse({data,onExam,onCourse}:{data:CatalogueData;onExam:(id:number)=>v
   const activeIds=new Set(data.categories.map(c=>c.id));
   const text=query.trim().toLowerCase();
   const matches=(o:{title:string;description:string})=>!text||(o.title+" "+o.description).toLowerCase().includes(text);
-  const exams=data.exams.filter(e=>(e.category_id===null||activeIds.has(e.category_id))&&(category===null||e.category_id===category)&&matches(e)&&(access==="all"||e.requires_access===(access==="paid")));
+  const exams=data.exams.filter(e=>!e.sample_retired&&(e.category_id===null||activeIds.has(e.category_id))&&(category===null||e.category_id===category)&&matches(e)&&(access==="all"||e.requires_access===(access==="paid")));
   const courses=data.courses.filter(c=>activeIds.has(c.category_id)&&(category===null||c.category_id===category)&&matches(c)&&(access==="all"||c.access_type===access));
   const papers=(data.papers??[]).filter(p=>(category===null||p.category_id===category)&&(!text||(p.title+" "+p.year+" "+p.source_name).toLowerCase().includes(text)));
   return <section className="catalogue-browse" id="browse">
@@ -92,7 +92,7 @@ export function PublicCatalogue({onLogin,onSignup}:{onLogin:(target?:CatalogueTa
   return <main className="catalogue-public">
     <header className="catalogue-header"><a className="catalogue-brand" href="/" aria-label="Exam App home"><span className="catalogue-mark">e.</span>exam<span>App</span></a><nav aria-label="Public navigation"><a href="#browse" onClick={()=>setCourseId(null)}>Explore tests</a><button className="catalogue-text" onClick={()=>onLogin()}>Sign in</button><button className="catalogue-solid" onClick={onSignup}>Create account</button></nav></header>
     <div className="catalogue-container">
-      {!course&&<section className="catalogue-hero"><div><p className="catalogue-kicker">Gujarat government exam preparation</p><h1>Build confidence.<br/>One test at a time.</h1><p>Explore practice tests, test series and previous papers for Gujarat government recruitment.</p><a className="catalogue-solid" href="#browse">Find a practice test</a></div><div className="catalogue-hero-aside"><div><strong>{data?data.exams.length:"—"}</strong><span>Published exams</span></div><div><strong>{data?data.courses.length:"—"}</strong><span>Test series</span></div></div></section>}
+      {!course&&<section className="catalogue-hero"><div><p className="catalogue-kicker">Gujarat government exam preparation</p><h1>Build confidence.<br/>One test at a time.</h1><p>Explore practice tests, test series and previous papers for Gujarat government recruitment.</p><a className="catalogue-solid" href="#browse">Find a practice test</a></div><div className="catalogue-hero-aside"><div><strong>{data?data.exams.filter(e=>!e.sample_retired).length:"—"}</strong><span>Published exams</span></div><div><strong>{data?data.courses.length:"—"}</strong><span>Test series</span></div></div></section>}
       {error?<div className="catalogue-empty" role="alert">{error} <button className="catalogue-outline" onClick={load}>Retry</button></div>:!data?<p role="status">Loading catalogue…</p>:course?<CourseDetail course={course} data={data} onBack={()=>setCourseId(null)} onExam={id=>onLogin({examId:id})} onEnroll={()=>onLogin({courseId:course.id})}/>:<Browse data={data} onExam={id=>onLogin({examId:id})} onCourse={setCourseId}/>}
       <footer className="catalogue-footer"><span>examApp · Exam preparation</span><button className="catalogue-text" onClick={onSignup}>Join as a student</button></footer>
     </div>

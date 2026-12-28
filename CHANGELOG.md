@@ -70,3 +70,5 @@ For precise commit history use GitHub's commits view; for open work see [ROADMAP
 
 ### Expanded practice sample
 - 17 questions across five sections; Gujarati and English subject sections and extra bilingual Reasoning questions. Twenty minutes, unchanged free-retake and mark policies. Original practice-01 and attempts preserved.
+
+- Consolidated sample discovery into one Try sample test entry. Older sample attempts remain accessible; new starts use the 17-question version.

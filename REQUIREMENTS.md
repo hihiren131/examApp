@@ -79,3 +79,5 @@ The public catalogue defaults to six Gujarat government exam groups: GPSC, GSSSB
 
 ### Sample practice exam
 The expanded free practice test retains the seven original questions and adds three Gujarati, three English and four Reasoning questions. Language-specific sections remain in their respective languages regardless of exam-language preference. Previous attempts must remain unchanged.
+
+The catalogue and new-attempt flow expose one current sample test; the old version is history-only, with existing attempts resumable and reviewable.

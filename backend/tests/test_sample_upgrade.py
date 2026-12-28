@@ -20,7 +20,7 @@ from app.main import app,SessionLocal
 from app.exams import Exam,Subject,ExamAttempt
 from app.seed_demo import seed_demo,build_original_sample
 from app.catalogue import ExamCategory,ExamCategoryLink
-with TestClient(app) as admin, TestClient(app) as student:
+with TestClient(app) as admin, TestClient(app) as student, TestClient(app) as newcomer:
     assert admin.get('/catalogue').json()['exams']==[]
     with SessionLocal() as db:
         old=build_original_sample({s.code:s for s in db.scalars(select(Subject))})
@@ -40,6 +40,21 @@ with TestClient(app) as admin, TestClient(app) as student:
     seed_demo(create_if_absent=False)
     exams=student.get('/student/exams').json()
     assert sorted(e['question_count'] for e in exams)==[7,17]
+    assert exams[0]['title']=='Sample test' and exams[0]['is_sample'] and exams[0]['allows_retakes']
+    assert exams[1]['sample_retired'] and not exams[1]['allows_retakes']
+    public=admin.get('/catalogue').json()['exams']
+    assert len(public)==1 and public[0]['title']=='Sample test' and public[0]['question_count']==17
+    staff=admin.get('/admin/catalogue').json()['exams']
+    assert len(staff)==2 and next(e for e in staff if e['id']==old_id)['sample_retired']
+    assert admin.post('/admin/users',json={'email':'new@example.com','role':'student','password':'sample-password'}).status_code==201
+    assert newcomer.post('/auth/login',json={'identifier':'new@example.com','password':'sample-password'}).status_code==200
+    assert newcomer.get('/student/catalogue').json()['exams']==public
+    visible=newcomer.get('/student/exams').json()
+    assert len(visible)==1 and visible[0]['question_count']==17
+    assert newcomer.post(f'/student/exams/{old_id}/start',json={'agreed':True}).status_code==409
+    assert newcomer.post(f'/student/exams/{visible[0]["id"]}/start',json={'agreed':True,'language':'gu'}).status_code==200
+    assert student.post(f'/student/exams/{old_id}/start',json={'agreed':True}).json()['id']==aid
+    assert newcomer.get(f'/student/attempts/{aid}').status_code==404
     with SessionLocal() as db:
         old=db.get(Exam,old_id)
         assert [q.id for s in old.sections for q in s.questions]==original
@@ -49,7 +64,10 @@ with TestClient(app) as admin, TestClient(app) as student:
     assert len([q for s in resumed['sections'] for q in s['questions']])==7
     assert resumed['sections'][0]['questions'][0]['selected_option_ids']==[q['options'][0]['id']]
     final=student.post(f'/student/attempts/{aid}/submit').json()
-    assert final['score']==1 and final['unattempted']==6
+    assert final['score']==1 and final['unattempted']==6 and not final['allows_retakes']
+    assert student.post(f'/student/exams/{old_id}/start',json={'agreed':True}).status_code==409
+    assert len(student.get(f'/student/exams/{old_id}/attempts').json())==1
+    assert admin.post('/admin/catalogue/courses',json={'title':'Retired sample course','category_id':category,'exam_ids':[old_id],'published':False}).status_code==422
     seed_demo(create_if_absent=False)
     assert student.get(f'/student/attempts/{aid}').json()['score']==1
 """],cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True)

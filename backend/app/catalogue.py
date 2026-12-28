@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .main import Base, User, get_db, require_admin, verify_origin
-from .exams import Exam, ExamType, ExamSection, Question, ExamAttempt, require_student
+from .exams import Exam, ExamType, ExamSection, Question, ExamAttempt, require_student, current_sample_code, retired_sample, sample_display_title, LEGACY_SAMPLE_CODE, EXPANDED_SAMPLE_CODE
 
 from .paper_seed_0008 import CATEGORIES
 
@@ -138,14 +138,21 @@ def exam_rows(db, public=True):
               .group_by(ExamSection.exam_id).subquery())
     stmt = (select(Exam.id, Exam.title, Exam.description, Exam.duration_minutes,
                    ExamType.requires_access, Exam.published, ExamCategoryLink.category_id,
-                   func.coalesce(counts.c.question_count, 0))
+                   func.coalesce(counts.c.question_count, 0), Exam.code)
             .join(ExamType, Exam.exam_type_code == ExamType.code)
             .outerjoin(ExamCategoryLink, ExamCategoryLink.exam_id == Exam.id)
             .outerjoin(counts, counts.c.exam_id == Exam.id).order_by(Exam.id))
+    current = current_sample_code(db)
     if public:
         stmt = stmt.where(Exam.published.is_(True))
-    return [dict(id=r[0], title=r[1], description=r[2], duration_minutes=r[3],
-                 requires_access=r[4], published=r[5], category_id=r[6], question_count=r[7])
+        if current == EXPANDED_SAMPLE_CODE:
+            # Preserve any existing published course references, but do not
+            # list the old sample as a standalone offering.
+            existing_course_exams = select(CourseExam.exam_id).join(Course).where(Course.published.is_(True))
+            stmt = stmt.where((Exam.code != LEGACY_SAMPLE_CODE) | Exam.id.in_(existing_course_exams))
+    return [dict(id=r[0], title=sample_display_title(r[8], r[1], current) if public else r[1], description=r[2], duration_minutes=r[3],
+                 requires_access=r[4], published=r[5], category_id=r[6], question_count=r[7],
+                 is_sample=r[8] == current, sample_retired=retired_sample(r[8], current))
             for r in db.execute(stmt)]
 
 def course_rows(db, exams, public=True):
@@ -245,6 +252,9 @@ def save_course(db, row, data):
                                         .order_by(Exam.id).with_for_update())}
     if len(exams) != len(data.exam_ids):
         raise HTTPException(422, "Some selected exams no longer exist.")
+    current = current_sample_code(db)
+    if any(retired_sample(e.code, current) for e in exams.values()):
+        raise HTTPException(422, "Use the current sample test instead of the previous sample.")
     if data.published:
         if not exams or any(not e.published for e in exams.values()):
             raise HTTPException(422, "Publish at least one exam and select only published exams.")

@@ -82,7 +82,7 @@ start/resume a timed attempt, navigate sections and questions, save choices,
 flag/unflag for review, clear answers, submit, and review results. The display
 uses a distinct examApp layout and supports narrow screens.
 
-Local Docker Compose seeds the free **Foundation practice test – expanded** (17 questions, 20 minutes, five sections: Maths, Reasoning, Cultural Heritage, Gujarati and English). Gujarati and English language-subject questions retain their original language in both exam modes; other questions have English and Gujarati versions. Set `SEED_DEMO_EXAM=false` before first launch to prevent sample data creation on an empty installation. Existing installations with the seven-question practice-01 sample receive the expanded practice-02 version once, preserving original question IDs, attempts and scores. Real question banks and
+Local Docker Compose seeds the free **Sample test** (17 questions, 20 minutes, five sections: Maths, Reasoning, Cultural Heritage, Gujarati and English). Gujarati and English language-subject questions retain their original language in both exam modes; other questions have English and Gujarati versions. Set `SEED_DEMO_EXAM=false` before first launch to prevent sample data creation on an empty installation. Existing installations with the seven-question practice-01 sample receive the expanded practice-02 version once, preserving original question IDs, attempts and scores. Only the expanded sample is offered for new attempts using **Try sample test**; students with old attempts can review or resume them in My exams. Real question banks and
 answer keys must not be committed to a public repository.
 
 ### Database schema

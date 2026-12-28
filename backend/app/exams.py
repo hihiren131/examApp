@@ -244,12 +244,36 @@ def gujarati_ready(exam):
     return all(q.prompt_gu and all(o.label_gu for o in q.options) for q in questions(exam))
 
 
-def exam_summary(exam, attempt=None, attempt_count=0):
+# The bundled expanded sample includes the original seven questions. Keep the
+# original identifiers for history without offering two new practice exams.
+LEGACY_SAMPLE_CODE = "practice-01"
+EXPANDED_SAMPLE_CODE = "practice-02"
+
+
+def current_sample_code(db):
+    return EXPANDED_SAMPLE_CODE if db.scalar(select(Exam.id).where(Exam.code == EXPANDED_SAMPLE_CODE)) is not None else LEGACY_SAMPLE_CODE
+
+
+def retired_sample(code, current):
+    return code == LEGACY_SAMPLE_CODE and current == EXPANDED_SAMPLE_CODE
+
+
+def sample_display_title(code, title, current):
+    if code == current:
+        return "Sample test"
+    if retired_sample(code, current):
+        return "Previous sample test (history)"
+    return title
+
+
+def exam_summary(exam, attempt=None, attempt_count=0, current_sample=None):
     qs = questions(exam)
+    retired = retired_sample(exam.code, current_sample)
     return {
-        "id": exam.id, "title": exam.title, "description": exam.description,
+        "id": exam.id, "title": sample_display_title(exam.code, exam.title, current_sample), "description": exam.description,
+        "is_sample": exam.code == current_sample, "sample_retired": retired,
         "exam_type": exam.exam_type_code, "exam_type_name": exam.exam_type.name,
-        "allows_retakes": exam.exam_type.allows_retakes,
+        "allows_retakes": exam.exam_type.allows_retakes and not retired,
         "requires_access": exam.exam_type.requires_access,
         "attempt_count": attempt_count,
         "duration_minutes": exam.duration_minutes, "question_count": len(qs),
@@ -284,11 +308,12 @@ def attempt_state(attempt, db):
                            outcome=r.outcome, awarded_marks=float(r.awarded_marks))
             rows.append(row)
         sections.append({"id": section.id, "title": section.title, "questions": rows})
+    current_sample = current_sample_code(db) if attempt.exam.code == LEGACY_SAMPLE_CODE else EXPANDED_SAMPLE_CODE
     payload = {
-        "id": attempt.id, "exam_id": attempt.exam_id, "title": attempt.exam.title,
+        "id": attempt.id, "exam_id": attempt.exam_id, "title": sample_display_title(attempt.exam.code, attempt.exam.title, current_sample),
         "attempt_number": attempt.attempt_number,
         "exam_type": attempt.exam.exam_type_code,
-        "allows_retakes": attempt.exam.exam_type.allows_retakes,
+        "allows_retakes": attempt.exam.exam_type.allows_retakes and not retired_sample(attempt.exam.code, current_sample),
         "language": language,
         "status": attempt.status, "started_at": utc(attempt.started_at),
         "deadline_at": utc(attempt.deadline_at), "server_now": now_utc(),
@@ -313,6 +338,7 @@ def attempt_state(attempt, db):
 @router.get("/exams")
 def list_exams(student: User = Depends(require_student), db: Session = Depends(get_db)):
     result = []
+    current = current_sample_code(db)
     for exam in db.scalars(select(Exam).where(Exam.published.is_(True)).order_by(Exam.id)).all():
         attempts = list(db.scalars(select(ExamAttempt).where(
             ExamAttempt.exam_id == exam.id, ExamAttempt.student_id == student.id
@@ -320,8 +346,10 @@ def list_exams(student: User = Depends(require_student), db: Session = Depends(g
         latest = attempts[0] if attempts else None
         if latest and expire_if_due(latest):
             db.commit()
-        result.append(exam_summary(exam, latest, len(attempts)))
-    return result
+        if retired_sample(exam.code, current) and not attempts:
+            continue
+        result.append(exam_summary(exam, latest, len(attempts), current))
+    return sorted(result, key=lambda e: e["sample_retired"])
 
 
 @router.get("/exams/{exam_id}/attempts")
@@ -358,6 +386,8 @@ def start_exam(exam_id: int, data: StartRequest, student: User = Depends(require
             db.commit()
         if previous.status == "in_progress":
             return attempt_state(previous, db)
+    if exam.code == LEGACY_SAMPLE_CODE and retired_sample(exam.code, current_sample_code(db)):
+        raise HTTPException(409, "This sample has been replaced. Try the current sample test instead.")
     if exam.exam_type.requires_access:
         raise HTTPException(403, "This exam requires access. Purchases and access grants are not available yet.")
     if previous and not exam.exam_type.allows_retakes:

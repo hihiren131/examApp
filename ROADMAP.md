@@ -53,3 +53,5 @@ Agree requirements and acceptance criteria; update models/migrations/API/UI and 
 - Previous papers: review external link availability periodically; add further exam-specific papers and official answer keys where sources and permissions are verified. Importing papers as timed tests is a separate future workflow.
 
 - Sample practice: expanded Gujarati, English and Reasoning questions prepared for the hosted test environment; verify both language modes and original attempts after release.
+
+- Sample consolidation: verify the single current sample entry and historic attempt review after deployment.
