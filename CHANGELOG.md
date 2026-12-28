@@ -67,3 +67,6 @@ For precise commit history use GitHub's commits view; for open work see [ROADMAP
 - Added GPSSB and Gujarat High Court, renamed Police and PSI to GPRB and TET and TAT to SEB (TET/TAT), archived Banking/Railway.
 - Added 12 previous-paper source references across the six default categories and a public/student Previous Papers view.
 - Admins can add/edit/hide categories and paper references. Migration 0008 preserves existing records.
+
+### Expanded practice sample
+- 17 questions across five sections; Gujarati and English subject sections and extra bilingual Reasoning questions. Twenty minutes, unchanged free-retake and mark policies. Original practice-01 and attempts preserved.

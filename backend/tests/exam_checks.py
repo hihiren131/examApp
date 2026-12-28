@@ -24,11 +24,12 @@ def check_student_exam_flow(test, app, admin):
         test.assertEqual(len(exams), 1)
         exam_id = exams[0]["id"]
         test.assertEqual(exams[0]["status"], "available")
-        test.assertEqual(exams[0]["question_count"], 7)
+        test.assertEqual(exams[0]["question_count"], 17)
         test.assertEqual(exams[0]["exam_type"], "free")
         test.assertTrue(exams[0]["allows_retakes"])
         test.assertEqual(exams[0]["attempt_count"], 0)
         test.assertEqual(exams[0]["available_languages"], ["en", "gu"])
+        test.assertEqual([s["question_count"] for s in exams[0]["sections"]], [3,6,2,3,3])
         test.assertEqual(student.post(f"/student/exams/{exam_id}/start", json={"agreed":False}).status_code, 422)
         state = student.post(f"/student/exams/{exam_id}/start", json={"agreed":True}).json()
         test.assertEqual(state["status"], "in_progress")
@@ -47,8 +48,8 @@ def check_student_exam_flow(test, app, admin):
         test.assertNotIn("correct_option_ids", qs[0])
         test.assertNotIn("explanation", qs[0])
         test.assertNotIn("is_correct", qs[0]["options"][0])
-        test.assertEqual(qs[6]["prompt"], "In which city of Gujarat is Rani ki Vav located?")
-        test.assertEqual(qs[6]["options"][2]["label"], "Patan")
+        test.assertEqual(qs[10]["prompt"], "In which city of Gujarat is Rani ki Vav located?")
+        test.assertEqual(qs[10]["options"][2]["label"], "Patan")
 
         def update(q, **kwargs):
             return student.post(path+"/response", json={"question_id":q["id"], **kwargs})
@@ -86,7 +87,7 @@ def check_student_exam_flow(test, app, admin):
         test.assertEqual(final["score"], 0.25)
         test.assertEqual(final["correct"], 1)
         test.assertEqual(final["incorrect"], 2)
-        test.assertEqual(final["unattempted"], 4)
+        test.assertEqual(final["unattempted"], 14)
         test.assertEqual(final["accuracy"], 33.33)
         test.assertEqual(final["sections"][0]["questions"][0]["correct_option_ids"], [qs[0]["options"][0]["id"]])
         test.assertEqual(final["sections"][0]["questions"][0]["awarded_marks"], 1)
@@ -109,8 +110,18 @@ def check_student_exam_flow(test, app, admin):
         test.assertEqual(second["language"], "gu")
         gu_questions = [q for section in second["sections"] for q in section["questions"]]
         test.assertIn("પુસ્તકની કિંમત", gu_questions[0]["prompt"])
-        test.assertEqual(gu_questions[6]["options"][2]["label"], "પાટણ")
+        test.assertEqual(gu_questions[10]["options"][2]["label"], "પાટણ")
         test.assertNotIn("correct_option_ids", gu_questions[0])
+        test.assertEqual(qs[11]["prompt"], "સમાસ ઓળખાવો: પગરખું")
+        test.assertEqual(gu_questions[11]["prompt"], qs[11]["prompt"])
+        test.assertEqual(gu_questions[14]["prompt"], qs[14]["prompt"])
+        test.assertIn("એક વ્યક્તિ", gu_questions[5]["prompt"])
+        test.assertEqual(qs[5]["options"][0]["label"], "25")
+        # Verify the ten new questions' scoring keys using the actual saved result.
+        expected = {5:0,6:3,7:2,8:0,11:3,12:0,13:2,14:2,15:3,16:3}
+        for index, choice in expected.items():
+            test.assertEqual([q for s in final["sections"] for q in s["questions"]][index]["correct_option_ids"],
+                             [qs[index]["options"][choice]["id"]])
         gu_resume = other.get(f"/student/attempts/{second['id']}").json()
         test.assertEqual(gu_resume["language"], "gu")
         test.assertEqual(other.post(f"/student/exams/{exam_id}/start", json={"agreed":True, "language":"en"}).json()["language"], "gu")

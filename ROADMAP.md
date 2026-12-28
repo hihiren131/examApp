@@ -51,3 +51,5 @@ Status as of 24 December 2026. Items below are proposed priorities; no dates, co
 Agree requirements and acceptance criteria; update models/migrations/API/UI and tests as needed; review risks and compatibility; update README and relevant documentation; push to feature/role-based-login and verify hosted deployment. Record incomplete verification honestly. Do not call a feature done solely because a build succeeds.
 
 - Previous papers: review external link availability periodically; add further exam-specific papers and official answer keys where sources and permissions are verified. Importing papers as timed tests is a separate future workflow.
+
+- Sample practice: expanded Gujarati, English and Reasoning questions prepared for the hosted test environment; verify both language modes and original attempts after release.

@@ -113,3 +113,6 @@ Migration 0007_catalogue adds exam_categories, exam_category_links, courses, cou
 
 ### Previous-paper catalogue (0008)
 Migration 0008 adds `exam_categories.active` and `previous_papers` (category FK, title, year, HTTPS URL, source label, publication status; category/title/year unique). Existing IDs and relationships are preserved. Public and student catalogue snapshots include published paper references only for active categories; admin snapshots include hidden entries. Admin POST/PUT `/admin/catalogue/papers[/{id}]` validates role, origin, category, year and HTTPS URL. Browser links open the source in a new tab; the backend does not fetch or mirror external files.
+
+### Expanded sample content
+The idempotent sample seeder adds practice-02 using existing exam tables; no migration/schema changes. It reuses or adds Gujarati/English subjects, preserves practice-01 intact, and copies its category association if present. The startup transaction uses a PostgreSQL advisory lock; the sample opt-in flag controls fresh installation creation.

@@ -76,3 +76,6 @@ Only administrators may create/edit categories, assign exams to categories, and 
 
 ### Gujarat government preparation and previous papers
 The public catalogue defaults to six Gujarat government exam groups: GPSC, GSSSB, GPSSB, GPRB, SEB (TET/TAT), and Gujarat High Court. Administrators may create/edit categories and hide/restore them, preserving existing exam or course relationships. Banking and Railway are archived. Previous papers are searchable by category, year and title, separate from timed exams; each record links to an external source (official portal when available, otherwise labelled third-party archive). Admins can add, edit and hide paper references. Do not copy or rehost third-party question paper PDFs without permission.
+
+### Sample practice exam
+The expanded free practice test retains the seven original questions and adds three Gujarati, three English and four Reasoning questions. Language-specific sections remain in their respective languages regardless of exam-language preference. Previous attempts must remain unchanged.

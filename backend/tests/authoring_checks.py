@@ -27,7 +27,7 @@ def check_authoring(test, app, admin):
         test.assertTrue(next(t for t in types if t["code"] == "paid")["requires_access"])
         test.assertEqual(student.get("/staff/exam-types").status_code, 403)
         subjects = teacher.get("/staff/subjects").json()
-        test.assertEqual([s["name"] for s in subjects], [name for _,name in DEFAULT_SUBJECTS])
+        test.assertEqual([s["name"] for s in subjects], [name for _,name in DEFAULT_SUBJECTS] + ["Gujarati", "English"])
         maths = subjects[0]
         history = subjects[1]
         with SessionLocal() as db:
@@ -44,7 +44,7 @@ def check_authoring(test, app, admin):
         test.assertEqual(renamed.json()["id"], computer["id"])
         test.assertEqual(teacher.put(f"/staff/subjects/{maths['id']}",json={"name":"Mathematics"}).status_code,200)
         upgrade_database()
-        test.assertEqual(len(teacher.get("/staff/subjects").json()),10)
+        test.assertEqual(len(teacher.get("/staff/subjects").json()),12)
         test.assertIn("Mathematics",[s["name"] for s in teacher.get("/staff/subjects").json()])
 
         def q(kind="single", positive="1", negative="0.25"):

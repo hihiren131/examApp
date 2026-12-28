@@ -133,9 +133,8 @@ async def lifespan(app: FastAPI):
     # Admission control is async, before sync dependency/threadpool work.
     app.state.request_slots = asyncio.Semaphore(bounded_int("API_MAX_IN_FLIGHT", 12, 1, 24))
     initialize_database()
-    if os.getenv("SEED_DEMO_EXAM", "false").lower() == "true":
-        from .seed_demo import seed_demo
-        seed_demo()
+    from .seed_demo import seed_demo
+    seed_demo(create_if_absent=os.getenv("SEED_DEMO_EXAM", "false").lower() == "true")
     task = asyncio.create_task(exams.deadline_worker())
     try:
         yield
