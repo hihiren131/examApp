@@ -1,3 +1,7 @@
+## Exam categories and sets
+
+- Required an active category when creating exams; added optional draft set selection and a shared Admin/Teacher Exam sets manager. Sets support ordered membership, category filtering, independent free/paid access and publication validation, using existing tables.
+
 # examApp — Changelog
 
 Log of delivered capabilities, not a formal version release schedule. Historical entries are grouped by feature rather than inventing release numbers or dates.

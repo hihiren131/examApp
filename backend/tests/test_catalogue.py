@@ -64,7 +64,8 @@ with TestClient(app) as admin, TestClient(app) as guest, TestClient(app) as stud
         paid=make('Paid exam','paid-test',True,'paid')
         draft=make('Draft exam','draft-test',False,'free')
         db.commit()
-    assert admin.put(base+'/exams/'+str(free),json={'category_id':cid}).status_code==200
+    for eid in (free,paid,draft):
+        assert admin.put(base+'/exams/'+str(eid),json={'category_id':cid}).status_code==200
     assert admin.put(base+'/exams/'+str(free),json={'category_id':999999}).status_code==422
     public=guest.get('/catalogue')
     assert public.status_code==200 and 'SECRET' not in public.text
@@ -75,7 +76,33 @@ with TestClient(app) as admin, TestClient(app) as guest, TestClient(app) as stud
     assert admin.post(base+'/courses',json={**payload,'published':True,'exam_ids':[draft]}).status_code==422
     assert admin.post(base+'/courses',json={**payload,'published':True,'exam_ids':[paid]}).status_code==422
     assert student.post(base+'/courses',json=payload).status_code==403
-    c=admin.post(base+'/courses',json=payload)
+    assert guest.get('/staff/exam-sets').status_code==401
+    assert student.get('/staff/exam-sets').status_code==403
+    assert teacher.get('/staff/exam-sets').status_code==200
+    assert teacher.post('/staff/exam-sets',json=payload,headers={'Origin':'https://bad.example'}).status_code==403
+    assert teacher.post('/staff/exam-sets',json={**payload,'exam_ids':[paid]}).status_code==422
+    other=next(c['id'] for c in initial['categories'] if c['name']=='GPSC')
+    assert teacher.post('/staff/exam-sets',json={**payload,'category_id':other}).status_code==422
+    setup=teacher.get('/staff/exam-setup').json()
+    assert any(c['id']==cid for c in setup['categories'])
+    assert student.get('/staff/exam-setup').status_code==403
+    empty=teacher.post('/staff/exam-sets',json={**payload,'title':'GPSC Set 1','exam_ids':[]}).json()
+    create={'title':'New exam','duration_minutes':10,'category_id':cid,'set_id':empty['id']}
+    assert teacher.post('/staff/exams',json={**create,'category_id':other}).status_code==422
+    assert teacher.post('/staff/exams',json={**create,'exam_type_code':'paid'}).status_code==422
+    assert teacher.post('/staff/exams',json={'title':'No category','duration_minutes':10}).status_code==422
+    made=[]
+    for i in range(5):
+        result=teacher.post('/staff/exams',json={**create,'title':f'Exam {i+1}'})
+        assert result.status_code==201,result.text
+        made.append(result.json()['id'])
+        assert result.json()['category_id']==cid and result.json()['sets'][0]['id']==empty['id']
+    member=next(c for c in teacher.get('/staff/exam-sets').json()['courses'] if c['id']==empty['id'])
+    assert member['exam_ids']==made and member['revision']==empty['revision']+5
+    assert teacher.put('/staff/exams/'+str(made[0]),json={**create,'set_id':None,'category_id':other,'revision':1}).status_code==409
+    assert teacher.put('/staff/exams/'+str(made[0]),json={**create,'set_id':None,'exam_type_code':'paid','revision':1}).status_code==409
+    assert teacher.put('/staff/exam-sets/'+str(empty['id']),json={**payload,'exam_ids':made,'revision':member['revision'],'published':True}).status_code==422
+    c=teacher.post('/staff/exam-sets',json=payload)
     assert c.status_code==201,c.text
     course=c.json()['id']; revision=c.json()['revision']
     assert guest.get('/catalogue').json()['courses']==[]
@@ -83,9 +110,9 @@ with TestClient(app) as admin, TestClient(app) as guest, TestClient(app) as stud
     assert admin.put(target,json={**payload,'revision':0,'published':True}).status_code==409
     assert admin.put(target,json={**payload,'revision':revision,'published':True}).status_code==200
     assert admin.put(target,json={**payload,'revision':revision+1,'published':True}).status_code==409
-    assert admin.post('/staff/exams/'+str(free)+'/return-to-draft',json={'revision':1}).status_code==409
+    assert admin.post('/staff/exams/'+str(free)+'/return-to-draft',json={'revision':2}).status_code==409
     assert guest.get('/catalogue').json()['courses'][0]['exam_ids']==[free]
-    pay=admin.post(base+'/courses',json={**payload,'title':'Paid test series','access_type':'paid','exam_ids':[paid],'published':True}).json()['id']
+    pay=admin.post(base+'/courses',json={**payload,'title':'Paid test series','access_type':'paid','exam_ids':[free,paid],'published':True}).json()['id']
     url='/student/catalogue/courses/'+str(course)+'/enroll'
     assert guest.post(url).status_code==401
     assert teacher.post(url).status_code==403

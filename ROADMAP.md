@@ -25,7 +25,8 @@ Status as of 24 December 2026. Items below are proposed priorities; no dates, co
 ## P1 — Candidate features, pending requirements
 
 - [x] Public catalogue, exam categories, test series, free enrollment and student discovery dashboard (prepared; hosted deployment pending).
-- [ ] Course revisions/archival, teacher assignments and paid entitlement rules.
+- [x] Shared Admin/Teacher exam set management, category and optional draft set selection on exam creation.
+- [ ] Published set revisions/archival, teacher assignments and paid entitlement rules.
 
 - [ ] Phone ownership verification, production security review (email OTP/CAPTCHA/rate limits prepared), user editing, staff-managed password reset/rotation, deactivate/reactivate and account lifecycle.
 - [ ] Teacher ownership/assignment permissions and access policy.

@@ -13,6 +13,7 @@ from .main import Base, User, get_db, require_admin, verify_origin
 from .exams import Exam, ExamType, ExamSection, Question, ExamAttempt, require_student, current_sample_code, retired_sample, sample_display_title, LEGACY_SAMPLE_CODE, EXPANDED_SAMPLE_CODE
 
 from .paper_seed_0008 import CATEGORIES
+from .authoring import require_staff
 
 DEFAULT_CATEGORIES = tuple(name for name, _ in CATEGORIES)
 
@@ -229,25 +230,47 @@ def update_paper(paper_id: int, data: PaperInput, db: Session = Depends(get_db))
         raise HTTPException(404, "Previous paper not found.")
     return save_paper(db, row, data)
 
-@router.put("/admin/catalogue/exams/{exam_id}", dependencies=admin_guard)
-def categorize_exam(exam_id: int, data: CategoryLinkInput, db: Session = Depends(get_db)):
-    if db.scalar(select(Exam.id).where(Exam.id == exam_id).with_for_update()) is None:
-        raise HTTPException(404, "Exam not found.")
-    if data.category_id is not None:
-        category_exists(db, data.category_id)
+def active_category(db, category_id):
+    category = db.get(ExamCategory, category_id)
+    if category is None or not category.active:
+        raise HTTPException(422, "Select an active exam category.")
+    return category
+
+
+def assign_exam_category(db, exam_id, category_id):
+    """Caller holds exam row lock (or just inserted it). Preserve set consistency."""
     link = db.get(ExamCategoryLink, exam_id)
-    if data.category_id is None:
+    if category_id is not None:
+        active_category(db, category_id)
+    if link and link.category_id == category_id:
+        return
+    set_categories = set(db.scalars(select(Course.category_id).join(CourseExam).where(CourseExam.exam_id == exam_id)))
+    if any(c != category_id for c in set_categories):
+        raise HTTPException(409, "Remove this exam from mismatched draft sets before changing its category.")
+    if category_id is None:
         if link:
             db.delete(link)
     elif link:
-        link.category_id = data.category_id
+        link.category_id = category_id
     else:
-        db.add(ExamCategoryLink(exam_id=exam_id, category_id=data.category_id))
+        db.add(ExamCategoryLink(exam_id=exam_id, category_id=category_id))
+
+
+@router.put("/admin/catalogue/exams/{exam_id}", dependencies=admin_guard)
+def categorize_exam(exam_id: int, data: CategoryLinkInput, db: Session = Depends(get_db)):
+    exam = db.scalar(select(Exam).where(Exam.id == exam_id).with_for_update())
+    if exam is None:
+        raise HTTPException(404, "Exam not found.")
+    previous = db.get(ExamCategoryLink, exam_id)
+    changed = (previous.category_id if previous else None) != data.category_id
+    assign_exam_category(db, exam_id, data.category_id)
+    if changed:
+        exam.revision += 1
     db.commit()
     return {"exam_id": exam_id, "category_id": data.category_id}
 
 def save_course(db, row, data):
-    category_exists(db, data.category_id)
+    active_category(db, data.category_id)
     exams = {e.id: e for e in db.scalars(select(Exam).where(Exam.id.in_(data.exam_ids))
                                         .order_by(Exam.id).with_for_update())}
     if len(exams) != len(data.exam_ids):
@@ -255,11 +278,14 @@ def save_course(db, row, data):
     current = current_sample_code(db)
     if any(retired_sample(e.code, current) for e in exams.values()):
         raise HTTPException(422, "Use the current sample test instead of the previous sample.")
+    links = {r.exam_id: r.category_id for r in db.scalars(select(ExamCategoryLink).where(ExamCategoryLink.exam_id.in_(data.exam_ids)))}
+    if any(links.get(eid) != data.category_id for eid in exams):
+        raise HTTPException(422, "Every exam in a set must belong to the selected category.")
+    if data.access_type == "free" and any(e.exam_type.requires_access for e in exams.values()):
+        raise HTTPException(422, "Free exam sets cannot include paid exams.")
     if data.published:
         if not exams or any(not e.published for e in exams.values()):
             raise HTTPException(422, "Publish at least one exam and select only published exams.")
-        if data.access_type == "free" and any(e.exam_type.requires_access for e in exams.values()):
-            raise HTTPException(422, "Free courses cannot include paid exams.")
     row.title, row.description = data.title, data.description
     row.category_id, row.access_type, row.published = data.category_id, data.access_type, data.published
     row.revision = (row.revision or 0) + 1
@@ -271,10 +297,17 @@ def save_course(db, row, data):
     db.commit()
     return {"id": row.id, "revision": row.revision}
 
+@router.get("/staff/exam-sets", dependencies=[Depends(require_staff)])
+def staff_exam_sets(db: Session = Depends(get_db)):
+    exams = exam_rows(db, False)
+    return {"categories": categories(db, False), "exams": exams, "courses": course_rows(db, exams, False)}
+
+@router.post("/staff/exam-sets", status_code=201, dependencies=[Depends(require_staff), Depends(verify_origin)])
 @router.post("/admin/catalogue/courses", status_code=201, dependencies=admin_guard)
 def create_course(data: CourseInput, db: Session = Depends(get_db)):
     return save_course(db, Course(), data)
 
+@router.put("/staff/exam-sets/{course_id}", dependencies=[Depends(require_staff), Depends(verify_origin)])
 @router.put("/admin/catalogue/courses/{course_id}", dependencies=admin_guard)
 def update_course(course_id: int, data: CourseInput, db: Session = Depends(get_db)):
     row = db.scalar(select(Course).where(Course.id == course_id).with_for_update())

@@ -28,7 +28,7 @@ Next.js + React frontend, FastAPI backend and PostgreSQL database.
 | Create/edit/publish exams | Yes | Yes | No |
 | Public registration (student accounts only) | — | — | Yes |
 
-The student dashboard includes timed exams and results. Admins and teachers have subject and exam authoring dashboards. Course and subscription functions are not implemented yet.
+The student dashboard includes timed exams and results. Admins and teachers have subject and exam authoring dashboards. Free exam set enrollment is supported; subscription and paid access are not implemented yet.
 
 ## Start on your computer
 
@@ -494,9 +494,9 @@ endpoint. Before enabling both switches on Railway, configure provider variables
 and complete a real email delivery/CAPTCHA smoke test while retaining admin access.
 Migration `0006_auth_security` is additive; back up the database before deploying.
 
-### Course catalogue workflow
+### Exam set workflow
 
-Sign in as Admin, choose **Catalogue**, then create or edit examination categories, assign an existing exam to a category, and assemble a test series from published exams. Save a draft or publish it (published series are locked to preserve contents). The public homepage has category, search and access filters. Students can explore, enroll in free series, view My courses and enter existing exams through My exams. Paid courses remain previews and paid exams remain locked until an entitlement/payment flow is implemented. No sample course or payment provider is configured. Migration 0007_catalogue is additive and seeds only reference category names. Back up before deployment and verify isolated PostgreSQL migration/concurrency and public + authenticated smoke tests.
+Admins manage categories in **Catalogue**. Admins and teachers can create exams with an active category and a free/paid access type, optionally selecting a compatible draft exam set. In **Exam sets**, create a named set (e.g. GPSC Set 1), select its category and free/paid access, and add or reorder up to 100 existing or draft exams. Free sets accept only free exams; paid sets can include free previews. Publish all member exams before publishing the set. Published sets are locked to preserve student access. Students browse by category/access, enroll in free sets and track progress. Paid access stays locked until entitlement/payment is implemented. No migration or sample sets are required.
 
 ### Gujarat previous papers
 In Admin → Catalogue management → Categories, add or edit exam categories; uncheck visibility to archive a category. In Previous papers, add a title, year, category, source name and HTTPS URL, and choose publication status. Public/student Browse → Previous papers displays linked sources by category; PDFs are not hosted by examApp. The initial migration includes two source references per Gujarat exam group.

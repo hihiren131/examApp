@@ -50,7 +50,8 @@ def check_authoring(test, app, admin):
         def q(kind="single", positive="1", negative="0.25"):
             return {"prompt":"Pick the matching option(s).","kind":kind,"positive_marks":positive,"negative_marks":negative,
                     "explanation":"Example solution","options":[{"label":"Alpha","is_correct":True},{"label":"Beta","is_correct":kind=="multiple"},{"label":"Gamma","is_correct":False}]}
-        data={"title":"Staff mock","description":"Test description","duration_minutes":30,
+        cid=next(c["id"] for c in teacher.get("/staff/exam-setup").json()["categories"] if c["name"]=="GPSC")
+        data={"category_id":cid,"title":"Staff mock","description":"Test description","duration_minutes":30,
               "sections":[{"subject_id":maths["id"],"questions":[q()]},{"subject_id":history["id"],"questions":[q("multiple","2","0.5")]}]}
         test.assertEqual(student.post("/staff/exams",json=data).status_code,403)
         invalid={**data,"sections":[{"subject_id":999999,"questions":[q()]}]}
@@ -134,5 +135,5 @@ def check_authoring(test, app, admin):
         answer=student.post(f"/student/attempts/{attempt['id']}/response",json={"question_id":question["id"],"selected_option_ids":[question["options"][0]["id"],question["options"][1]["id"]]})
         test.assertEqual(answer.status_code,200)
         test.assertEqual(student.post(f"/student/attempts/{attempt['id']}/submit").json()["score"],3.5)
-        empty=admin.post("/staff/exams",json={"title":"Empty draft","duration_minutes":10}).json()
+        empty=admin.post("/staff/exams",json={"category_id":cid,"title":"Empty draft","duration_minutes":10}).json()
         test.assertEqual(admin.post(f"/staff/exams/{empty['id']}/publish",json={"revision":empty["revision"]}).status_code,422)

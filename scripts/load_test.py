@@ -91,7 +91,9 @@ def main():
     admin_password = None
     subjects = admin.req("GET", "/staff/subjects")
     run_id = secrets.token_hex(4)
+    category = next(c for c in admin.req("GET", "/staff/exam-setup")["categories"] if c["active"])
     draft = admin.req("POST", "/staff/exams", {
+        "category_id": category["id"],
         "title": f"Synthetic load test {run_id}", "description": "Testing only; not a real exam.",
         "duration_minutes": 120, "sections": [{"subject_id": subjects[0]["id"],
             "questions": [question(i) for i in range(1, args.questions + 1)]}]}, expected=201)

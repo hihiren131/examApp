@@ -118,3 +118,7 @@ Migration 0008 adds `exam_categories.active` and `previous_papers` (category FK,
 The idempotent sample seeder adds practice-02 using existing exam tables; no migration/schema changes. It reuses or adds Gujarati/English subjects, preserves practice-01 intact, and copies its category association if present. The startup transaction uses a PostgreSQL advisory lock; the sample opt-in flag controls fresh installation creation.
 
 The sample content versions are distinguished by their stable codes. When practice-02 exists, APIs expose it as Sample test; practice-01 is retired for new starts and shown in My exams only when the student has prior attempts. Existing course references and original questions/results are retained; new courses cannot reference the retired sample. No schema changes.
+
+### Shared exam set authoring
+
+Exam sets reuse the existing courses, course_exams, enrollments and exam_category_links tables; no schema migration. GET /staff/exam-setup provides categories and draft sets. The staff exam create API requires an active category and optionally a compatible draft set; the category link and ordered membership are committed with the exam. GET/POST /staff/exam-sets and PUT /staff/exam-sets/{id} allow both staff roles to manage set metadata and draft memberships using existing revision and origin checks. Category and access compatibility are enforced on exam and set edits; legacy admin catalogue routes remain supported. Publication requires all member exams to be published, and published membership remains immutable.

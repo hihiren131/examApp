@@ -86,6 +86,8 @@ class SectionInput(StrictInput):
 
 class ExamInput(StrictInput):
     exam_type_code: str = Field(default="free", min_length=1, max_length=32)
+    category_id: int | None = Field(default=None, gt=0)
+    set_id: int | None = Field(default=None, gt=0)
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=3000)
     duration_minutes: int = Field(ge=1, le=1440)
@@ -148,6 +150,14 @@ def attempt_count(db, exam_id):
     return db.scalar(select(func.count()).select_from(ExamAttempt).where(ExamAttempt.exam_id == exam_id))
 
 
+@router.get("/exam-setup")
+def exam_setup(user: User = Depends(require_staff), db: Session = Depends(get_db)):
+    from .catalogue import categories, course_rows, exam_rows
+    # Both staff roles manage shared draft exam sets.
+    return {"categories": categories(db, False),
+            "sets": [c for c in course_rows(db, exam_rows(db, False), False) if not c["published"]]}
+
+
 @router.get("/exam-types")
 def list_exam_types(db: Session = Depends(get_db)):
     return [{"code": t.code, "name": t.name, "allows_retakes": t.allows_retakes,
@@ -155,10 +165,15 @@ def list_exam_types(db: Session = Depends(get_db)):
 
 
 def summary(db, exam):
+    from .catalogue import ExamCategoryLink, ExamCategory, Course, CourseExam
     questions = [q for s in exam.sections for q in s.questions]
+    category = db.scalar(select(ExamCategory).join(ExamCategoryLink).where(ExamCategoryLink.exam_id == exam.id))
+    sets = [{"id": c.id, "title": c.title, "published": c.published}
+            for c in db.scalars(select(Course).join(CourseExam).where(CourseExam.exam_id == exam.id).order_by(Course.id))]
     return {
         "id": exam.id, "title": exam.title, "description": exam.description, "duration_minutes": exam.duration_minutes,
         "exam_type_code": exam.exam_type_code, "exam_type_name": exam.exam_type.name,
+        "category_id": category.id if category else None, "category_name": category.name if category else None, "sets": sets,
         "published": exam.published, "revision": exam.revision, "question_count": len(questions),
         "section_count": len(exam.sections), "maximum_marks": float(sum(q.positive_marks for q in questions)),
         "attempt_count": attempt_count(db, exam.id),
@@ -229,9 +244,29 @@ def exam_detail(exam_id: int, db: Session = Depends(get_db)):
 
 @router.post("/exams", status_code=201, dependencies=write_guard)
 def create_exam(data: ExamInput, user: User = Depends(require_staff), db: Session = Depends(get_db)):
+    from .catalogue import Course, CourseExam, active_category, assign_exam_category
+    if data.category_id is None:
+        raise HTTPException(422, "Choose an exam category.")
+    active_category(db, data.category_id)
+    target = None
+    if data.set_id is not None:
+        target = db.scalar(select(Course).where(Course.id == data.set_id).with_for_update())
+        if not target or target.published or target.category_id != data.category_id:
+            raise HTTPException(422, "Choose a draft exam set in the selected category.")
+        exam_type = db.get(ExamType, data.exam_type_code)
+        if target.access_type == "free" and exam_type and exam_type.requires_access:
+            raise HTTPException(422, "Free exam sets cannot include paid exams.")
+        if db.scalar(select(func.count()).select_from(CourseExam).where(CourseExam.course_id == target.id)) >= 100:
+            raise HTTPException(422, "An exam set may contain at most 100 exams.")
     exam = Exam(code="exam-" + uuid4().hex, published=False, revision=1, created_by_id=user.id)
     apply_content(db, exam, data)
     db.add(exam)
+    db.flush()
+    assign_exam_category(db, exam.id, data.category_id)
+    if target:
+        position = db.scalar(select(func.coalesce(func.max(CourseExam.position), 0)).where(CourseExam.course_id == target.id)) + 1
+        db.add(CourseExam(course_id=target.id, exam_id=exam.id, position=position))
+        target.revision += 1
     db.commit()
     return exam_data(db, exam)
 
@@ -242,6 +277,17 @@ def update_exam(exam_id: int, data: ExamUpdate, db: Session = Depends(get_db)):
     check_revision(exam, data.revision)
     if exam.published or attempt_count(db, exam.id):
         raise HTTPException(409, "Published or attempted exams cannot be edited. Return an unused exam to draft or duplicate it.")
+    from .catalogue import assign_exam_category, ExamCategoryLink, Course, CourseExam
+    if data.set_id is not None:
+        raise HTTPException(422, "Manage membership of existing exams in Exam sets.")
+    current = db.get(ExamCategoryLink, exam.id)
+    category_id = data.category_id if data.category_id is not None else (current.category_id if current else None)
+    if category_id is None:
+        raise HTTPException(422, "Choose an exam category.")
+    assign_exam_category(db, exam.id, category_id)
+    kind = db.get(ExamType, data.exam_type_code)
+    if kind and kind.requires_access and db.scalar(select(Course.id).join(CourseExam).where(CourseExam.exam_id == exam.id, Course.access_type == "free").limit(1)):
+        raise HTTPException(409, "Remove this exam from free sets before changing it to paid.")
     apply_content(db, exam, data)
     exam.revision += 1
     db.commit()
@@ -254,6 +300,11 @@ def publish_exam(exam_id: int, data: RevisionInput, db: Session = Depends(get_db
     check_revision(exam, data.revision)
     if exam.published:
         return exam_data(db, exam)
+    from .catalogue import ExamCategoryLink, active_category
+    category = db.get(ExamCategoryLink, exam.id)
+    if category is None:
+        raise HTTPException(422, "Choose an exam category before publishing.")
+    active_category(db, category.category_id)
     if not exam.sections or any(not s.questions for s in exam.sections):
         raise HTTPException(422, "Add at least one question to every section before publishing.")
     for section in exam.sections:
@@ -299,5 +350,10 @@ def duplicate_exam(exam_id: int, user: User = Depends(require_staff), db: Sessio
     exam = Exam(code="exam-" + uuid4().hex, published=False, revision=1, created_by_id=user.id)
     apply_content(db, exam, copied)
     db.add(exam)
+    db.flush()
+    from .catalogue import ExamCategoryLink, ExamCategory
+    link = db.get(ExamCategoryLink, source.id)
+    if link and db.get(ExamCategory, link.category_id).active:
+        db.add(ExamCategoryLink(exam_id=exam.id, category_id=link.category_id))
     db.commit()
     return exam_data(db, exam)
