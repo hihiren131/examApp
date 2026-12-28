@@ -23,6 +23,15 @@ CREATE TABLE email_challenges (
 );
 CREATE INDEX ix_email_challenges_expires_at ON email_challenges (expires_at);
 
+CREATE TABLE exam_categories (
+	id SERIAL NOT NULL,
+	name VARCHAR(100) NOT NULL,
+	name_key VARCHAR(200) NOT NULL,
+	description TEXT NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (name_key)
+);
+
 CREATE TABLE exam_types (
 	code VARCHAR(32) NOT NULL,
 	name VARCHAR(80) NOT NULL,
@@ -70,6 +79,20 @@ CREATE UNIQUE INDEX ix_users_email ON users (email);
 CREATE INDEX ix_users_id ON users (id);
 CREATE UNIQUE INDEX ix_users_username ON users (username);
 
+CREATE TABLE courses (
+	id SERIAL NOT NULL,
+	category_id INTEGER NOT NULL,
+	title VARCHAR(200) NOT NULL,
+	description TEXT NOT NULL,
+	access_type VARCHAR(8) NOT NULL,
+	published BOOLEAN NOT NULL,
+	revision INTEGER DEFAULT '1' NOT NULL,
+	PRIMARY KEY (id),
+	CHECK (access_type IN ('free', 'paid')),
+	FOREIGN KEY(category_id) REFERENCES exam_categories (id)
+);
+CREATE INDEX ix_courses_category_id ON courses (category_id);
+
 CREATE TABLE exams (
 	id SERIAL NOT NULL,
 	code VARCHAR(80) NOT NULL,
@@ -86,6 +109,36 @@ CREATE TABLE exams (
 	FOREIGN KEY(exam_type_code) REFERENCES exam_types (code),
 	FOREIGN KEY(created_by_id) REFERENCES users (id)
 );
+
+CREATE TABLE course_exams (
+	course_id INTEGER NOT NULL,
+	exam_id INTEGER NOT NULL,
+	position INTEGER NOT NULL,
+	PRIMARY KEY (course_id, exam_id),
+	UNIQUE (course_id, position),
+	CHECK (position > 0),
+	FOREIGN KEY(course_id) REFERENCES courses (id),
+	FOREIGN KEY(exam_id) REFERENCES exams (id)
+);
+
+CREATE TABLE enrollments (
+	course_id INTEGER NOT NULL,
+	student_id INTEGER NOT NULL,
+	enrolled_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (course_id, student_id),
+	FOREIGN KEY(course_id) REFERENCES courses (id),
+	FOREIGN KEY(student_id) REFERENCES users (id)
+);
+CREATE INDEX ix_enrollments_student_id ON enrollments (student_id);
+
+CREATE TABLE exam_category_links (
+	exam_id INTEGER NOT NULL,
+	category_id INTEGER NOT NULL,
+	PRIMARY KEY (exam_id),
+	FOREIGN KEY(exam_id) REFERENCES exams (id),
+	FOREIGN KEY(category_id) REFERENCES exam_categories (id)
+);
+CREATE INDEX ix_exam_category_links_category_id ON exam_category_links (category_id);
 
 CREATE TABLE exam_sections (
 	id SERIAL NOT NULL,
@@ -202,5 +255,12 @@ INSERT INTO subjects (code, name, name_key, description) VALUES ('economy', 'Ind
 INSERT INTO subjects (code, name, name_key, description) VALUES ('geography', 'Geography (Physical, Indian, and Gujarat)', 'geography (physical, indian, and gujarat)', '') RETURNING subjects.id;
 INSERT INTO subjects (code, name, name_key, description) VALUES ('science', 'Science, Technology & Environment', 'science, technology & environment', '') RETURNING subjects.id;
 INSERT INTO subjects (code, name, name_key, description) VALUES ('current-events', 'Current Events', 'current events', '') RETURNING subjects.id;
+-- Default examination discovery categories.
+INSERT INTO exam_categories (name, name_key, description) VALUES ('GPSC', 'gpsc', '') RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description) VALUES ('GSSSB', 'gsssb', '') RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description) VALUES ('Police and PSI', 'police and psi', '') RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description) VALUES ('TET and TAT', 'tet and tat', '') RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description) VALUES ('Banking', 'banking', '') RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description) VALUES ('Railway', 'railway', '') RETURNING exam_categories.id;
 
 COMMIT;

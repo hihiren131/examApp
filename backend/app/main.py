@@ -351,7 +351,9 @@ def create_user(data: Credentials, admin: User = Depends(require_admin), db: Ses
     return user_out(user)
 
 
-from . import exams, authoring, security
+from . import exams, authoring, security, catalogue
 app.include_router(security.router)
 app.include_router(exams.router)
 app.include_router(authoring.router)
+
+app.include_router(catalogue.router)

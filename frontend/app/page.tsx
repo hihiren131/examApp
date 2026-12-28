@@ -1,7 +1,7 @@
 "use client";
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import StudentExams from "./components/StudentExams";
+import { PublicCatalogue, StudentPortal, type CatalogueTarget } from "./components/Catalogue";
 import StaffDashboard from "./components/StaffDashboard";
 import SignupForm from "./components/SignupForm";
 import { Captcha, PasswordRecovery, SecurityAdmin, SecuritySettings } from "./components/AuthSecurity";
@@ -88,6 +88,8 @@ export default function Home() {
   const [password, setPassword] = useState("");
   const [checking, setChecking] = useState(true);
   const [signup, setSignup] = useState(false);
+  const [showAuth,setShowAuth]=useState(false);
+  const [catalogueTarget,setCatalogueTarget]=useState<CatalogueTarget|null>(null);
   const [recovery, setRecovery] = useState(false);
   const [settings, setSettings] = useState<SecuritySettings | null>(null);
   const [settingsError, setSettingsError] = useState(false);
@@ -118,11 +120,12 @@ export default function Home() {
 
   async function logout() {
     setBusy(true); setMessage("");
-    try { await api("/auth/logout", { method: "POST" }); setUser(null); setPassword(""); void loadSettings(); }
+    try { await api("/auth/logout", { method: "POST" }); setUser(null); setCatalogueTarget(null); setShowAuth(false); setSignup(false); setRecovery(false); setPassword(""); void loadSettings(); }
     catch (error) { setMessage(error instanceof Error ? error.message : "Unable to log out."); }
     finally { setBusy(false); }
   }
 
+  if(!checking&&!user&&!showAuth)return <PublicCatalogue onLogin={target=>{setCatalogueTarget(target??null);setShowAuth(true);setSignup(false);setRecovery(false);void loadSettings();}} onSignup={()=>{setCatalogueTarget(null);setShowAuth(true);setSignup(true);setRecovery(false);void loadSettings();}}/>;
   return <main className="page">
     <section className={`panel ${user?.role === "student" ? "student-panel" : user ? "staff-panel" : signup ? "signup-panel" : ""}`}>
       <header className="header">
@@ -132,7 +135,7 @@ export default function Home() {
       {checking ? <div className="content"><p role="status">Checking your session…</p></div> :
       user ? <div className="content">
         <div className="signed-in"><span className="role-badge" >{labels[user.role]}</span><span>{user.username || user.email}</span></div>
-        {user.role === "student" ? <StudentExams/> : <StaffDashboard role={user.role} users={user.role === "admin" ? <AdminDashboard user={user}/> : undefined}/>}
+        {user.role === "student" ? <StudentPortal name={user.username||user.email} target={catalogueTarget}/> : <StaffDashboard role={user.role} users={user.role === "admin" ? <AdminDashboard user={user}/> : undefined}/>}
         {message && <p className="message" role="alert">{message}</p>}
       </div> :
       !settings ? <div className="content"><p role="status">{settingsError ? "Could not load security settings." : "Loading security settings…"}</p>{settingsError && <button className="secondary" onClick={loadSettings}>Retry</button>}</div> :
@@ -157,6 +160,7 @@ export default function Home() {
         {settings.enable_otp && <p className="switch"><button type="button" className="link" disabled={busy} onClick={() => { setRecovery(true); setMessage(""); setPassword(""); setCaptchaToken(""); }}>Forgot password?</button></p>}
         <p className="switch">Need an account? <button type="button" className="link" onClick={() => { setSignup(true); setMessage(""); setPassword(""); setSignupNotice(""); setCaptchaToken(""); void loadSettings(); }} disabled={busy}>Create a student account</button></p>
       </div>}
+      {!checking&&!user&&<button className="catalogue-text catalogue-back" onClick={()=>{setShowAuth(false);setCatalogueTarget(null);setSignup(false);setRecovery(false);setPassword("");setMessage("");setSignupNotice("");setCaptchaToken("");}}>← Back to home</button>}
     </section>
   </main>;
 }

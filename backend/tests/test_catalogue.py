@@ -1,0 +1,83 @@
+"""Catalogue discovery and role/access invariants on an isolated database."""
+import os, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+class CatalogueTests(unittest.TestCase):
+    def test_discovery_course_publication_and_enrollment(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = dict(os.environ, DATABASE_URL=f"sqlite:///{Path(temp)/'catalogue.db'}",
+                       JWT_SECRET="local-catalogue-tests-only-"+ "x"*40,
+                       ADMIN_EMAIL="owner@example.com", ADMIN_PASSWORD="local-admin-password",
+                       COOKIE_SECURE="false", SEED_DEMO_USERS="false", SEED_DEMO_EXAM="false",
+                       FRONTEND_ORIGIN="http://localhost:3000")
+            p=subprocess.run([sys.executable,"-c", """
+from fastapi.testclient import TestClient
+from app.main import app, SessionLocal
+from app.exams import Exam, ExamSection, Question, QuestionOption, Subject
+from sqlalchemy import select
+from decimal import Decimal
+with TestClient(app) as admin, TestClient(app) as guest, TestClient(app) as student, TestClient(app) as teacher:
+    assert admin.post('/auth/login',json={'identifier':'owner@example.com','password':'local-admin-password'}).status_code==200
+    for client, role in ((student,'student'),(teacher,'teacher')):
+        assert admin.post('/admin/users',json={'email':role+'@example.com','role':role,'password':'local-user-password'}).status_code==201
+        assert client.post('/auth/login',json={'identifier':role+'@example.com','password':'local-user-password'}).status_code==200
+    base='/admin/catalogue'
+    assert guest.get(base).status_code==401
+    assert teacher.get(base).status_code==403
+    assert student.get(base).status_code==403
+    cat=admin.post(base+'/categories',json={'name':'Practice Category','description':'A new category'}).json()
+    cid=cat['id']
+    assert admin.post(base+'/categories',json={'name':'practice category'}).status_code==409
+    assert admin.put(base+'/categories/'+str(cid),json={'name':'Practice Series','description':''}).status_code==200
+    assert teacher.post(base+'/categories',json={'name':'Forbidden'}).status_code==403
+    assert admin.post(base+'/categories',json={'name':'Bad origin'},headers={'Origin':'https://bad.example'}).status_code==403
+    with SessionLocal() as db:
+        subject=db.scalar(select(Subject))
+        def make(title, code, published, kind):
+            exam=Exam(code=code,title=title,description='Metadata',duration_minutes=10,exam_type_code=kind,published=published)
+            exam.sections=[ExamSection(subject_id=subject.id,title='Maths',position=1,questions=[
+                Question(position=1,prompt='SECRET QUESTION',kind='single',positive_marks=Decimal(1),negative_marks=Decimal(0),explanation='SECRET ANSWER',options=[
+                    QuestionOption(position=1,label='A',is_correct=True),QuestionOption(position=2,label='B',is_correct=False)])])]
+            db.add(exam);db.flush();return exam.id
+        free=make('Free exam','free-test',True,'free')
+        paid=make('Paid exam','paid-test',True,'paid')
+        draft=make('Draft exam','draft-test',False,'free')
+        db.commit()
+    assert admin.put(base+'/exams/'+str(free),json={'category_id':cid}).status_code==200
+    assert admin.put(base+'/exams/'+str(free),json={'category_id':999999}).status_code==422
+    public=guest.get('/catalogue')
+    assert public.status_code==200 and 'SECRET' not in public.text
+    assert {e['id'] for e in public.json()['exams']}=={free,paid}
+    assert next(e for e in public.json()['exams'] if e['id']==free)['category_id']==cid
+    payload={'title':'Free test series','description':'Original study plan','category_id':cid,'access_type':'free','exam_ids':[free],'published':False}
+    assert admin.post(base+'/courses',json={**payload,'exam_ids':[free,free]}).status_code==422
+    assert admin.post(base+'/courses',json={**payload,'published':True,'exam_ids':[draft]}).status_code==422
+    assert admin.post(base+'/courses',json={**payload,'published':True,'exam_ids':[paid]}).status_code==422
+    assert student.post(base+'/courses',json=payload).status_code==403
+    c=admin.post(base+'/courses',json=payload)
+    assert c.status_code==201,c.text
+    course=c.json()['id']; revision=c.json()['revision']
+    assert guest.get('/catalogue').json()['courses']==[]
+    target=base+'/courses/'+str(course)
+    assert admin.put(target,json={**payload,'revision':0,'published':True}).status_code==409
+    assert admin.put(target,json={**payload,'revision':revision,'published':True}).status_code==200
+    assert admin.put(target,json={**payload,'revision':revision+1,'published':True}).status_code==409
+    assert admin.post('/staff/exams/'+str(free)+'/return-to-draft',json={'revision':1}).status_code==409
+    assert guest.get('/catalogue').json()['courses'][0]['exam_ids']==[free]
+    pay=admin.post(base+'/courses',json={**payload,'title':'Paid test series','access_type':'paid','exam_ids':[paid],'published':True}).json()['id']
+    url='/student/catalogue/courses/'+str(course)+'/enroll'
+    assert guest.post(url).status_code==401
+    assert teacher.post(url).status_code==403
+    assert student.post('/student/catalogue/courses/'+str(pay)+'/enroll').status_code==403
+    assert student.post(url).status_code==200 and student.post(url).status_code==200
+    assert student.get('/student/catalogue').json()['enrolled_ids']==[course]
+    assert 'enrolled_ids' not in guest.get('/catalogue').json()
+    assert student.post('/student/exams/'+str(paid)+'/start',json={'agreed':True}).status_code==403
+    start=student.post('/student/exams/'+str(free)+'/start',json={'agreed':True})
+    assert start.status_code==200,start.text
+    assert free in student.get('/student/catalogue').json()['in_progress_exam_ids']
+    attempt=start.json()['id']
+    assert student.post('/student/attempts/'+str(attempt)+'/submit').status_code==200
+    assert free in student.get('/student/catalogue').json()['completed_exam_ids']
+"""],cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True)
+            self.assertEqual(p.returncode,0,p.stdout+p.stderr)

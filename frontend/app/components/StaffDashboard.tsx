@@ -1,6 +1,7 @@
 "use client";
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import CatalogueAdmin from "./CatalogueAdmin";
 
 type Subject = {id:number;name:string;description:string};
 type Option = {label:string;label_gu?:string|null;is_correct:boolean};
@@ -188,12 +189,13 @@ function ExamDashboard({active}:{active:boolean}){
 }
 
 export default function StaffDashboard({role,users}:{role:"admin"|"teacher";users?:ReactNode}){
-  const [tab,setTab]=useState<"users"|"subjects"|"exams">(role==="admin"?"users":"exams");
+  const [tab,setTab]=useState<"users"|"subjects"|"exams"|"catalogue">(role==="admin"?"users":"exams");
   // Keep visited panels mounted so switching tabs doesn't discard unsaved editor state.
   const [visited,setVisited]=useState<string[]>([tab]);
-  function change(next:"users"|"subjects"|"exams"){setTab(next);setVisited(v=>v.includes(next)?v:[...v,next]);}
-  return <><nav className="staff-tabs" aria-label="Staff navigation">{role==="admin"&&<button className={tab==="users"?"active":""} onClick={()=>change("users")}>Users</button>}<button className={tab==="subjects"?"active":""} onClick={()=>change("subjects")}>Subjects</button><button className={tab==="exams"?"active":""} onClick={()=>change("exams")}>Exams</button></nav>
+  function change(next:"users"|"subjects"|"exams"|"catalogue"){setTab(next);setVisited(v=>v.includes(next)?v:[...v,next]);}
+  return <><nav className="staff-tabs" aria-label="Staff navigation">{role==="admin"&&<button className={tab==="users"?"active":""} onClick={()=>change("users")}>Users</button>}<button className={tab==="subjects"?"active":""} onClick={()=>change("subjects")}>Subjects</button><button className={tab==="exams"?"active":""} onClick={()=>change("exams")}>Exams</button>{role==="admin"&&<button className={tab==="catalogue"?"active":""} onClick={()=>change("catalogue")}>Catalogue</button>}</nav>
     {role==="admin"&&visited.includes("users")&&<div hidden={tab!=="users"}>{users}</div>}
+    {role==="admin"&&visited.includes("catalogue")&&<div hidden={tab!=="catalogue"}><CatalogueAdmin active={tab==="catalogue"}/></div>}
     {visited.includes("subjects")&&<div hidden={tab!=="subjects"}><SubjectDashboard/></div>}
     {visited.includes("exams")&&<div hidden={tab!=="exams"}><ExamDashboard active={tab==="exams"}/></div>}
   </>;

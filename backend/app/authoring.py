@@ -273,6 +273,10 @@ def return_to_draft(exam_id: int, data: RevisionInput, db: Session = Depends(get
     check_revision(exam, data.revision)
     if attempt_count(db, exam.id):
         raise HTTPException(409, "Students have started this exam. Duplicate it to make changes.")
+    from .catalogue import Course, CourseExam
+    if db.scalar(select(Course.id).join(CourseExam, CourseExam.course_id == Course.id)
+                 .where(CourseExam.exam_id == exam.id, Course.published.is_(True)).limit(1)) is not None:
+        raise HTTPException(409, "This exam belongs to a published course. Duplicate it to make changes.")
     if exam.published:
         exam.published = False
         exam.revision += 1

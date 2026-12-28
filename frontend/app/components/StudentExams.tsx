@@ -69,7 +69,7 @@ function Rules({ exam, step }: {exam: Pick<Exam, "duration_minutes" | "question_
     <ul className="rule-list"><li>Single-choice questions allow one answer. Multi-select questions allow several answers.</li>
       <li>Each question shows its points and deduction. A correct answer earns all its points; a wrong or partially correct multi-select answer loses the displayed deduction.</li>
       <li>Unanswered questions earn zero. Answered questions marked for review are graded normally.</li>
-      <li>You have one attempt per exam. Once submitted, you cannot change answers.</li>
+      <li>Once an attempt is submitted, you cannot change its answers. Free exams may be retaken.</li>
       <li>Use a reliable connection. If a save fails, retry before the timer expires.</li></ul>
   </>;
 }
@@ -117,7 +117,7 @@ function Result({ attempt, back, retake }: { attempt: Attempt; back: () => void;
   </div>;
 }
 
-export default function StudentExams() {
+export default function StudentExams({filterExamId=null}:{filterExamId?:number|null}) {
   const [exams,setExams]=useState<Exam[]>([]);
   const [loading,setLoading]=useState(true);
   const [chosen,setChosen]=useState<Exam|null>(null);
@@ -272,7 +272,7 @@ export default function StudentExams() {
     <div className="exam-actions"><button className="secondary" disabled={busy} onClick={()=>step===1?back():setStep(1)}>Back</button><span className="exam-spacer"/>{step===1?<button className="primary" onClick={()=>setStep(2)}>Continue</button>:<button className="primary" disabled={!agreed||busy} onClick={start}>{busy?"Starting…":"Start exam"}</button>}</div></section></div>;
   return <div><div className="exam-heading"><div><h1>My exams</h1><p className="sub">Free exams can be retaken. Exams requiring paid access are locked until purchasing is available.</p></div><button className="secondary" disabled={loading||busy} onClick={loadExams}>Refresh</button></div>
     {message&&<p className="message" role="alert">{message}</p>}
-    {loading?<p role="status">Loading exams…</p>:exams.length===0?<section className="exam-surface"><p>No published exams are available yet.</p></section>:<div className="exam-cards">{exams.map(exam=><article className="exam-surface exam-list-card" key={exam.id}>
+    {loading?<p role="status">Loading exams…</p>:exams.filter(e=>filterExamId===null||e.id===filterExamId).length===0?<section className="exam-surface"><p>No published exams are available yet.</p></section>:<div className="exam-cards">{exams.filter(e=>filterExamId===null||e.id===filterExamId).map(exam=><article className="exam-surface exam-list-card" key={exam.id}>
       <div className="exam-card-status"><span className={`exam-pill ${exam.status}`}>{exam.status==="available"?"Available":exam.status==="in_progress"?"In progress":"Completed"}</span><span className={`exam-type-tag ${exam.requires_access?"paid":"free"}`}>{exam.exam_type_name}</span></div>
       <h2>{exam.title}</h2><p className="sub">{exam.description}</p>
       <div className="exam-facts"><div><strong>{exam.duration_minutes} min</strong><span>Duration</span></div><div><strong>{exam.question_count}</strong><span>Questions</span></div><div><strong>{number(exam.maximum_marks)}</strong><span>Marks</span></div></div>

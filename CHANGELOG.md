@@ -4,6 +4,8 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Prepared independent public catalogue, admin category and test series management, exam associations, and student Browse/My courses/My exams with free enrollment. Paid access remains locked.
+
 - Added independently admin-controlled OTP and CAPTCHA flags (off by default), Brevo delivery, Turnstile validation, security audit events, durable throttling and verified-student password recovery. Migration 0006 preserves existing user data and sessions.
 
 - Added public student-only signup, responsive validated English-only form and name validation, ISO country/state selections defaulting to India/Gujarat, canonical phone validation, and additive Alembic revision 0005 for profile fields.

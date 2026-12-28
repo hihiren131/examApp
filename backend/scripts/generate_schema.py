@@ -24,6 +24,7 @@ def render_schema() -> str:
         from app.main import Base
         from app.authoring import DEFAULT_SUBJECTS, name_key
         from app.exams import Subject, ExamType
+        from app.catalogue import ExamCategory, DEFAULT_CATEGORIES
     finally:
         for key, value in old.items():
             if value is None:
@@ -69,6 +70,10 @@ def render_schema() -> str:
         seed = Subject.__table__.insert().values(
             code=code, name=name, name_key=name_key(name), description=""
         )
+        statements.append(str(seed.compile(dialect=dialect, compile_kwargs={"literal_binds": True})) + ";")
+    statements.append("-- Default examination discovery categories.")
+    for name in DEFAULT_CATEGORIES:
+        seed = ExamCategory.__table__.insert().values(name=name, name_key=name.casefold(), description="")
         statements.append(str(seed.compile(dialect=dialect, compile_kwargs={"literal_binds": True})) + ";")
     statements.extend(["", "COMMIT;", ""])
     return "\n".join(statements)

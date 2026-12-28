@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const roots = new Set(["auth", "admin", "staff", "student", "health", "ready"]);
+const roots = new Set(["auth", "admin", "staff", "student", "health", "ready", "catalogue"]);
 
 function jsonError(status: number, detail: string) {
   return Response.json({ detail }, { status, headers: { "Cache-Control": "no-store" } });
