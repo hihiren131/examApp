@@ -500,3 +500,6 @@ Migration `0006_auth_security` is additive; back up the database before deployin
 ### Course catalogue workflow
 
 Sign in as Admin, choose **Catalogue**, then create or edit examination categories, assign an existing exam to a category, and assemble a test series from published exams. Save a draft or publish it (published series are locked to preserve contents). The public homepage has category, search and access filters. Students can explore, enroll in free series, view My courses and enter existing exams through My exams. Paid courses remain previews and paid exams remain locked until an entitlement/payment flow is implemented. No sample course or payment provider is configured. Migration 0007_catalogue is additive and seeds only reference category names. Back up before deployment and verify isolated PostgreSQL migration/concurrency and public + authenticated smoke tests.
+
+### Gujarat previous papers
+In Admin → Catalogue management → Categories, add or edit exam categories; uncheck visibility to archive a category. In Previous papers, add a title, year, category, source name and HTTPS URL, and choose publication status. Public/student Browse → Previous papers displays linked sources by category; PDFs are not hosted by examApp. The initial migration includes two source references per Gujarat exam group.

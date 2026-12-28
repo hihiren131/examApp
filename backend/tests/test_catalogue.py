@@ -25,9 +25,30 @@ with TestClient(app) as admin, TestClient(app) as guest, TestClient(app) as stud
     assert guest.get(base).status_code==401
     assert teacher.get(base).status_code==403
     assert student.get(base).status_code==403
+    initial=guest.get('/catalogue').json()
+    assert {c['name'] for c in initial['categories']}=={'GPSC','GSSSB','GPSSB','GPRB','SEB (TET/TAT)','Gujarat High Court'}
+    assert len(initial['papers'])==12 and all(p['source_url'].startswith('https://') for p in initial['papers'])
+    assert len({p['category_id'] for p in initial['papers']})==6
+    archived=next(c for c in admin.get(base).json()['categories'] if c['name']=='Banking')
+    assert not archived['active']
     cat=admin.post(base+'/categories',json={'name':'Practice Category','description':'A new category'}).json()
     cid=cat['id']
     assert admin.post(base+'/categories',json={'name':'practice category'}).status_code==409
+    paper={'category_id':cid,'title':'Test paper','year':2024,'source_name':'Test source','source_url':'https://example.org/paper','published':False}
+    assert teacher.post(base+'/papers',json=paper).status_code==403
+    assert admin.post(base+'/papers',json={**paper,'source_url':'javascript:alert(1)'}).status_code==422
+    assert admin.post(base+'/papers',json={**paper,'source_url':'https://example.org@evil.org/a'}).status_code==422
+    assert admin.post(base+'/papers',json={**paper,'category_id':999999}).status_code==422
+    result=admin.post(base+'/papers',json=paper)
+    assert result.status_code==201,result.text
+    pid=result.json()['id']
+    assert all(p['id']!=pid for p in guest.get('/catalogue').json()['papers'])
+    assert admin.put(base+'/papers/'+str(pid),json={**paper,'published':True}).status_code==200
+    assert any(p['id']==pid for p in guest.get('/catalogue').json()['papers'])
+    assert admin.put(base+'/categories/'+str(cid),json={'name':'Practice Category','active':False}).status_code==200
+    assert all(p['id']!=pid for p in guest.get('/catalogue').json()['papers'])
+    assert admin.put(base+'/categories/'+str(cid),json={'name':'Practice Category','active':True}).status_code==200
+
     assert admin.put(base+'/categories/'+str(cid),json={'name':'Practice Series','description':''}).status_code==200
     assert teacher.post(base+'/categories',json={'name':'Forbidden'}).status_code==403
     assert admin.post(base+'/categories',json={'name':'Bad origin'},headers={'Origin':'https://bad.example'}).status_code==403

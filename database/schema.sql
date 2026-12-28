@@ -28,6 +28,7 @@ CREATE TABLE exam_categories (
 	name VARCHAR(100) NOT NULL,
 	name_key VARCHAR(200) NOT NULL,
 	description TEXT NOT NULL,
+	active BOOLEAN DEFAULT 'true' NOT NULL,
 	PRIMARY KEY (id),
 	UNIQUE (name_key)
 );
@@ -109,6 +110,21 @@ CREATE TABLE exams (
 	FOREIGN KEY(exam_type_code) REFERENCES exam_types (code),
 	FOREIGN KEY(created_by_id) REFERENCES users (id)
 );
+
+CREATE TABLE previous_papers (
+	id SERIAL NOT NULL,
+	category_id INTEGER NOT NULL,
+	title VARCHAR(200) NOT NULL,
+	year INTEGER NOT NULL,
+	source_name VARCHAR(150) NOT NULL,
+	source_url VARCHAR(2048) NOT NULL,
+	published BOOLEAN DEFAULT 'true' NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (category_id, title, year),
+	CHECK (year >= 1900 AND year <= 2100),
+	FOREIGN KEY(category_id) REFERENCES exam_categories (id)
+);
+CREATE INDEX ix_previous_papers_category_id ON previous_papers (category_id);
 
 CREATE TABLE course_exams (
 	course_id INTEGER NOT NULL,
@@ -256,11 +272,47 @@ INSERT INTO subjects (code, name, name_key, description) VALUES ('geography', 'G
 INSERT INTO subjects (code, name, name_key, description) VALUES ('science', 'Science, Technology & Environment', 'science, technology & environment', '') RETURNING subjects.id;
 INSERT INTO subjects (code, name, name_key, description) VALUES ('current-events', 'Current Events', 'current events', '') RETURNING subjects.id;
 -- Default examination discovery categories.
-INSERT INTO exam_categories (name, name_key, description) VALUES ('GPSC', 'gpsc', '') RETURNING exam_categories.id;
-INSERT INTO exam_categories (name, name_key, description) VALUES ('GSSSB', 'gsssb', '') RETURNING exam_categories.id;
-INSERT INTO exam_categories (name, name_key, description) VALUES ('Police and PSI', 'police and psi', '') RETURNING exam_categories.id;
-INSERT INTO exam_categories (name, name_key, description) VALUES ('TET and TAT', 'tet and tat', '') RETURNING exam_categories.id;
-INSERT INTO exam_categories (name, name_key, description) VALUES ('Banking', 'banking', '') RETURNING exam_categories.id;
-INSERT INTO exam_categories (name, name_key, description) VALUES ('Railway', 'railway', '') RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description, active) VALUES ('GPSC', 'gpsc', 'Gujarat Public Service Commission — civil services, engineering and other officer posts.', true) RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description, active) VALUES ('GSSSB', 'gsssb', 'Gujarat Subordinate Service Selection Board — CCE, clerical, technical and other posts.', true) RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description, active) VALUES ('GPSSB', 'gpssb', 'Gujarat Panchayat Service Selection Board — Talati, Gram Sevak and other panchayat posts.', true) RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description, active) VALUES ('GPRB', 'gprb', 'Gujarat Police Recruitment Board — PSI and LRD Constable.', true) RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description, active) VALUES ('SEB (TET/TAT)', 'seb (tet/tat)', 'State Examination Board — teacher eligibility and aptitude tests.', true) RETURNING exam_categories.id;
+INSERT INTO exam_categories (name, name_key, description, active) VALUES ('Gujarat High Court', 'gujarat high court', 'Judiciary recruitment — assistant, clerk, translator and stenographer.', true) RETURNING exam_categories.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'gpsc'), 'Class I and II prelims and mains papers', 2025, 'PYQSathi (external archive)', 'https://pyqsathi.com/exams/state/gpsc-civil-services/2025/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'gpsc'), 'Class I and II prelims and mains papers', 2024, 'PYQSathi (external archive)', 'https://www.pyqsathi.com/exams/state/gpsc-civil-services/2024/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'gsssb'), 'CCE preliminary examination papers', 2024, 'GKNews (external archive)', 'https://gknews.in/gsssb-cce-prelims-old-paper/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'gsssb'), 'CCE preliminary examination papers', 2026, 'GKNews (external archive)', 'https://gknews.in/gsssb-cce-prelims-old-paper/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'gpssb'), 'Talati cum Mantri question paper', 2023, 'MaruGujarat (external archive)', 'https://www.marugujarat.in/2023/05/gpssb-talati-question-paper/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'gpssb'), 'Gram Sevak question paper', 2022, 'MaruGujarat.net (external archive)', 'https://marugujarat.net/gpssb-gram-sevak-question-paper-2022/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'gprb'), 'Unarmed PSI written examination papers 1 and 2', 2025, 'MaruGujarat (external archive)', 'https://www.marugujarat.in/2025/04/lrd-un-armed-psi-paper/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'gprb'), 'LRD Constable mains question paper', 2025, 'MaruGujarat.net (external archive)', 'https://marugujarat.net/lrd-constable-question-paper-2025/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'seb (tet/tat)'), 'TET-I Set A question papers (Gujarati / English / Hindi)', 2025, 'State Examination Board (official portal)', 'https://sebexam.org/Home/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'seb (tet/tat)'), 'TAT Secondary subject question papers', 2023, 'MaruGujarat.net (external archive)', 'https://marugujarat.net/seb-tat-secondary-question-paper-2023/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'gujarat high court'), 'Translator question paper', 2021, 'MaruGujarat (external archive)', 'https://www.marugujarat.in/2021/10/high-court-of-gujarat-translator-exam-question-paper-23-10-2021/', true) RETURNING previous_papers.id;
+INSERT INTO previous_papers (category_id, title, year, source_name, source_url, published) VALUES ((SELECT exam_categories.id
+FROM exam_categories
+WHERE exam_categories.name_key = 'gujarat high court'), 'Assistant / Cashier question paper with provisional key', 2023, 'MaruGujarat.net (external archive)', 'https://marugujarat.net/gujarat-high-court-assistant-question-paper-with-provisional-answer-key-2023/', true) RETURNING previous_papers.id;
 
 COMMIT;

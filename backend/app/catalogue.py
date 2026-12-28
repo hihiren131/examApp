@@ -1,6 +1,7 @@
 """Public discovery, administrator catalogue authoring and free enrolments."""
 from datetime import datetime
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -11,7 +12,9 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from .main import Base, User, get_db, require_admin, verify_origin
 from .exams import Exam, ExamType, ExamSection, Question, ExamAttempt, require_student
 
-DEFAULT_CATEGORIES = ("GPSC", "GSSSB", "Police and PSI", "TET and TAT", "Banking", "Railway")
+from .paper_seed_0008 import CATEGORIES
+
+DEFAULT_CATEGORIES = tuple(name for name, _ in CATEGORIES)
 
 class ExamCategory(Base):
     __tablename__ = "exam_categories"
@@ -19,6 +22,18 @@ class ExamCategory(Base):
     name: Mapped[str] = mapped_column(String(100))
     name_key: Mapped[str] = mapped_column(String(200), unique=True)
     description: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+class PreviousPaper(Base):
+    __tablename__ = "previous_papers"
+    __table_args__ = (UniqueConstraint("category_id", "title", "year"), CheckConstraint("year >= 1900 AND year <= 2100"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("exam_categories.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    year: Mapped[int] = mapped_column(Integer)
+    source_name: Mapped[str] = mapped_column(String(150))
+    source_url: Mapped[str] = mapped_column(String(2048))
+    published: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
 class ExamCategoryLink(Base):
     __tablename__ = "exam_category_links"
@@ -55,6 +70,28 @@ class Input(BaseModel):
 class CategoryInput(Input):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=1000)
+    active: bool = True
+
+class PaperInput(Input):
+    category_id: int = Field(gt=0)
+    title: str = Field(min_length=1, max_length=200)
+    year: int = Field(ge=1900, le=2100)
+    source_name: str = Field(min_length=1, max_length=150)
+    source_url: str = Field(min_length=1, max_length=2048)
+    published: bool = True
+
+    @field_validator("source_url")
+    @classmethod
+    def safe_url(cls, v):
+        try:
+            url = urlsplit(v)
+            if url.scheme != "https" or not url.hostname or url.username or url.password or any(c.isspace() or c == "\\" or ord(c) < 32 for c in v):
+                raise ValueError()
+            if "." not in url.hostname or url.port not in (None, 443):
+                raise ValueError()
+        except ValueError:
+            raise ValueError("Enter a valid HTTPS source URL without credentials.")
+        return v
 
 class CategoryLinkInput(Input):
     category_id: int | None = Field(default=None, gt=0)
@@ -78,9 +115,21 @@ class CourseInput(Input):
 router = APIRouter(tags=["Catalogue"])
 admin_guard = [Depends(require_admin), Depends(verify_origin)]
 
-def categories(db):
-    return [{"id": c.id, "name": c.name, "description": c.description}
-            for c in db.scalars(select(ExamCategory).order_by(ExamCategory.name))]
+def categories(db, public=True):
+    stmt = select(ExamCategory).order_by(ExamCategory.name)
+    if public:
+        stmt = stmt.where(ExamCategory.active.is_(True))
+    return [{"id": c.id, "name": c.name, "description": c.description, "active": c.active}
+            for c in db.scalars(stmt)]
+
+def paper_dict(p):
+    return {k: getattr(p, k) for k in ("id", "category_id", "title", "year", "source_name", "source_url", "published")}
+
+def papers(db, public=True):
+    stmt = select(PreviousPaper).join(ExamCategory).order_by(PreviousPaper.year.desc(), PreviousPaper.title)
+    if public:
+        stmt = stmt.where(PreviousPaper.published.is_(True), ExamCategory.active.is_(True))
+    return [paper_dict(p) for p in db.scalars(stmt)]
 
 def exam_rows(db, public=True):
     # Metadata only: no question text, answer keys or user details.
@@ -115,7 +164,7 @@ def course_rows(db, exams, public=True):
 
 def snapshot(db, public=True):
     exams = exam_rows(db, public)
-    return {"categories": categories(db), "exams": exams, "courses": course_rows(db, exams, public)}
+    return {"categories": categories(db, public), "exams": exams, "courses": course_rows(db, exams, public), "papers": papers(db, public)}
 
 @router.get("/catalogue")
 def public_catalogue(db: Session = Depends(get_db)):
@@ -130,14 +179,14 @@ def category_exists(db, category_id):
         raise HTTPException(422, "Select an existing category.")
 
 def save_category(db, data, row):
-    row.name, row.name_key, row.description = data.name, data.name.casefold(), data.description
+    row.name, row.name_key, row.description, row.active = data.name, data.name.casefold(), data.description, data.active
     db.add(row)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "A category with this name already exists.")
-    return {"id": row.id, "name": row.name, "description": row.description}
+    return {"id": row.id, "name": row.name, "description": row.description, "active": row.active}
 
 @router.post("/admin/catalogue/categories", status_code=201, dependencies=admin_guard)
 def create_category(data: CategoryInput, db: Session = Depends(get_db)):
@@ -149,6 +198,29 @@ def update_category(category_id: int, data: CategoryInput, db: Session = Depends
     if row is None:
         raise HTTPException(404, "Category not found.")
     return save_category(db, data, row)
+
+def save_paper(db, row, data):
+    category_exists(db, data.category_id)
+    for key, value in data.model_dump().items():
+        setattr(row, key, value)
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "This paper already exists for the category and year.")
+    return paper_dict(row)
+
+@router.post("/admin/catalogue/papers", status_code=201, dependencies=admin_guard)
+def create_paper(data: PaperInput, db: Session = Depends(get_db)):
+    return save_paper(db, PreviousPaper(), data)
+
+@router.put("/admin/catalogue/papers/{paper_id}", dependencies=admin_guard)
+def update_paper(paper_id: int, data: PaperInput, db: Session = Depends(get_db)):
+    row = db.scalar(select(PreviousPaper).where(PreviousPaper.id == paper_id).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Previous paper not found.")
+    return save_paper(db, row, data)
 
 @router.put("/admin/catalogue/exams/{exam_id}", dependencies=admin_guard)
 def categorize_exam(exam_id: int, data: CategoryLinkInput, db: Session = Depends(get_db)):

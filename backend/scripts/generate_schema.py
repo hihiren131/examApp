@@ -10,6 +10,7 @@ import argparse
 import os
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateIndex, CreateTable
 
@@ -24,7 +25,8 @@ def render_schema() -> str:
         from app.main import Base
         from app.authoring import DEFAULT_SUBJECTS, name_key
         from app.exams import Subject, ExamType
-        from app.catalogue import ExamCategory, DEFAULT_CATEGORIES
+        from app.catalogue import ExamCategory, PreviousPaper
+        from app.paper_seed_0008 import CATEGORIES, PAPERS
     finally:
         for key, value in old.items():
             if value is None:
@@ -72,9 +74,12 @@ def render_schema() -> str:
         )
         statements.append(str(seed.compile(dialect=dialect, compile_kwargs={"literal_binds": True})) + ";")
     statements.append("-- Default examination discovery categories.")
-    for name in DEFAULT_CATEGORIES:
-        seed = ExamCategory.__table__.insert().values(name=name, name_key=name.casefold(), description="")
+    for name, description in CATEGORIES:
+        seed = ExamCategory.__table__.insert().values(name=name, name_key=name.casefold(), description=description, active=True)
         statements.append(str(seed.compile(dialect=dialect, compile_kwargs={"literal_binds": True})) + ";")
+    for category, title, year, source, url in PAPERS:
+        seed = PreviousPaper.__table__.insert().values(category_id=select(ExamCategory.id).where(ExamCategory.name_key == category.casefold()).scalar_subquery(), title=title, year=year, source_name=source, source_url=url, published=True)
+        statements.append("\n".join(line.rstrip() for line in str(seed.compile(dialect=dialect, compile_kwargs={"literal_binds": True})).splitlines()) + ";")
     statements.extend(["", "COMMIT;", ""])
     return "\n".join(statements)
 

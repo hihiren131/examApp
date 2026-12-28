@@ -62,3 +62,8 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 - Hashed passwords, signed HttpOnly cookie, server-side permissions.
 
 For precise commit history use GitHub's commits view; for open work see [ROADMAP.md](ROADMAP.md).
+
+### Gujarat-focused catalogue
+- Added GPSSB and Gujarat High Court, renamed Police and PSI to GPRB and TET and TAT to SEB (TET/TAT), archived Banking/Railway.
+- Added 12 previous-paper source references across the six default categories and a public/student Previous Papers view.
+- Admins can add/edit/hide categories and paper references. Migration 0008 preserves existing records.
