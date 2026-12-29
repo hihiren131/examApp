@@ -97,3 +97,8 @@ Administrators can edit another user's email, username and role, assign a replac
 ### Admin user management layout
 
 The Users list displays Admin, Teacher and Student accounts in that order. User creation is launched via **Create User** in a modal dialog instead of showing registration inputs in the list view. A **Columns** menu allows admins to show/hide User ID, Username, Email, Role and Actions; at least one column remains visible and preferences persist in the current browser. Edit and Delete remain available when Actions is shown.
+
+
+### On-demand content authoring screens
+
+Exam categories, subject catalogues, exam sets and previous papers initially show their existing lists, not an empty create form. Each has a prominent **Create Category**, **Add Subject**, **Create Exam Set** or **Add Previous Paper** action that opens a dedicated in-section editor view. The same editor is reused for Edit, and Save/Cancel returns to the list. Existing validation, publication rules and server-side authorization remain unchanged.
