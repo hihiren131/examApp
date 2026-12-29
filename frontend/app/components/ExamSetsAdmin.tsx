@@ -17,6 +17,7 @@ const items=(s:string,separator:string)=>s.split(separator).map(v=>v.trim()).fil
 export default function ExamSetsAdmin({active}:{active:boolean}){
   const [data,setData]=useState<SetData|null>(null);
   const [id,setId]=useState<number|null>(null);
+  const [editorOpen,setEditorOpen]=useState(false);
   const [draft,setDraft]=useState<Draft>(blank);
   const [search,setSearch]=useState("");
   const [busy,setBusy]=useState(false);
@@ -25,8 +26,10 @@ export default function ExamSetsAdmin({active}:{active:boolean}){
   async function load(){try{setData(await api<SetData>("/staff/exam-sets"));}catch(e){setNotice({text:e instanceof Error?e.message:"Unable to load exam sets.",error:true});}}
   useEffect(()=>{if(active)void load();},[active]);
   function edit(c:Course|null){
+    setEditorOpen(true);
     setId(c?.id??null);setDraft(c?{...blank(),title:c.title,description:c.description,category_id:c.category_id,access_type:c.access_type,revision:c.revision,exam_ids:[...c.exam_ids],cover_url:c.cover_url??null,price:rupees(c.price_paise),sale:rupees(c.sale_price_paise),tagsText:(c.tags??[]).join(", "),highlightsText:(c.highlights??[]).join("\n")}:blank());setSearch("");setNotice(null);
   }
+  function closeEditor(){if(busy||reading)return;setEditorOpen(false);setId(null);setDraft(blank());setSearch("");}
   const locked=!!data?.courses.find(c=>c.id===id)?.published;
   const disabled=busy||reading;
   const exam=(eid:number)=>data?.exams.find(e=>e.id===eid);
@@ -51,6 +54,7 @@ export default function ExamSetsAdmin({active}:{active:boolean}){
       setDraft(d=>({...d,coverData:encoded,coverMime:file.type,removeCover:false,cover_url:null}));
     }catch{setNotice({text:"Unable to read the image.",error:true});}finally{setReading(false);}
   }
+  function closeEditorAfterSave(){setEditorOpen(false);setId(null);setDraft(blank());setSearch("");}
   async function save(published:boolean){
     if(disabled)return;
     const fail=(text:string)=>setNotice({text,error:true});
@@ -69,19 +73,18 @@ export default function ExamSetsAdmin({active}:{active:boolean}){
     setBusy(true);setNotice(null);
     try{
       await api("/staff/exam-sets"+(id?"/"+id:"")+(locked?"/presentation":""),{method:id?"PUT":"POST",body:JSON.stringify(locked?presentation:{...presentation,title:draft.title,category_id:draft.category_id,access_type:draft.access_type,exam_ids:draft.exam_ids,published})});
-      edit(null);setNotice({text:locked?"Exam set presentation updated.":published?"Exam set published.":"Exam set draft saved.",error:false});await load();
+      closeEditorAfterSave();setNotice({text:locked?"Exam set presentation updated.":published?"Exam set published.":"Exam set draft saved.",error:false});await load();
     }catch(e){fail(e instanceof Error?e.message:"Unable to save exam set.");}finally{setBusy(false);}
   }
-  return <div><div className="staff-heading"><div><h1>Exam sets</h1><p className="sub">Create free or paid sets, organize included exams and customize the catalogue card.</p></div><button className="secondary" disabled={disabled} onClick={load}>Refresh</button></div>
+  return <div><div className="staff-heading"><div><h1>Exam sets</h1><p className="sub">Create free or paid sets, organize included exams and customize the catalogue card.</p></div><div className="staff-actions"><button className="primary" disabled={disabled} onClick={()=>edit(null)}>+ Create Exam Set</button><button className="secondary" disabled={disabled} onClick={load}>Refresh</button></div></div>
     {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
     {!data?<p role="status">Loading exam sets…</p>:<div className="catalogue-admin-courses">
-      <div className="set-admin-sidebar">
-        <section className="section-card"><div className="staff-heading"><h2>All exam sets</h2><button className="secondary" disabled={disabled} onClick={()=>edit(null)}>+ New set</button></div>
+      {!editorOpen?<div className="set-admin-sidebar">
+        <section className="section-card"><div className="staff-heading"><h2>All exam sets</h2></div>
           {!data.courses.length&&<p className="sub">No exam sets yet. Create your first set.</p>}
           {data.courses.map(c=><div className="catalogue-admin-row" key={c.id}><div><strong>{c.title}</strong><small>{data.categories.find(x=>x.id===c.category_id)?.name} · {c.access_type==="free"?"Free":"Paid"} · {c.exam_ids.length} exams · {c.published?"Published":"Draft"}</small></div><button className="secondary" disabled={disabled} onClick={()=>edit(c)}>Edit</button></div>)}
         </section>
-        <section className="section-card set-preview"><h2>Catalogue preview</h2><SetCard course={preview} category={category} exams={data.exams}/></section>
-      </div>
+      </div>:<div className="set-admin-editor-page"><button type="button" className="exam-link" disabled={disabled} onClick={closeEditor}>← All exam sets</button><section className="section-card set-preview"><h2>Catalogue preview</h2><SetCard course={preview} category={category} exams={data.exams}/></section>
       <section className="section-card"><h2>{locked?"Edit published set presentation":id?"Edit exam set":"Create exam set"}</h2>
         {locked&&<p className="sub">Published membership, category and access type are locked. Promotional details can be edited without changing enrolled students' exams.</p>}
         <form onSubmit={e=>{e.preventDefault();void save(false);}}>
@@ -107,7 +110,7 @@ export default function ExamSetsAdmin({active}:{active:boolean}){
             <div className="catalogue-available">{data.exams.filter(e=>compatible(e)&&!draft.exam_ids.includes(e.id)&&e.title.toLowerCase().includes(search.toLowerCase())).map(e=><div className="catalogue-admin-row" key={e.id}><div><strong>{e.title}</strong><small>{e.requires_access?"Paid":"Free"} · {e.published?"Published":"Draft"}</small></div><button type="button" className="secondary" disabled={disabled||draft.exam_ids.length>=100} onClick={()=>setDraft({...draft,exam_ids:[...draft.exam_ids,e.id]})}>Add</button></div>)}</div></>}
           <div className="staff-actions"><button type="submit" className={locked?"primary":"secondary"} disabled={disabled}>{locked?"Save presentation":"Save draft"}</button>{!locked&&<button type="button" className="primary" disabled={disabled||!draft.exam_ids.length||draft.exam_ids.some(eid=>!exam(eid)?.published)} onClick={()=>void save(true)}>Publish set</button>}</div>
         </form>
-      </section>
+      </section></div>}
     </div>}
   </div>;
 }
