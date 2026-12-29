@@ -500,3 +500,18 @@ Admins and teachers manage categories in **Exam categories**; select Create cate
 
 ### Gujarat previous papers
 In Admin → Exam categories, uncheck visibility to archive a category. In Admin → Catalogue → Previous papers, add a title, year, category, source name and HTTPS URL, and choose publication status. Public/student Browse → Previous papers displays linked sources by category; PDFs are not hosted by examApp. The initial migration includes two source references per Gujarat exam group.
+
+
+### Recover access by provisioning a second administrator
+
+If an existing administrator password was changed only in Railway's `ADMIN_PASSWORD` variable, the stored password is **not** changed. The original bootstrap runs only when there is no admin account.
+
+To create one additional administrator without resetting any users or their data, configure these **private Railway variables on the exam-backend service**, using a distinct real email address not already in use:
+
+- `SECONDARY_ADMIN_EMAIL`: the new administrator's email address.
+- `SECONDARY_ADMIN_USERNAME` (optional): an unused username, e.g. `adminbackup`.
+- `SECONDARY_ADMIN_PASSWORD`: a strong, unique password of at least 12 characters.
+
+Deploy/restart the backend after setting both required variables. Its startup migration creates the new admin only if that email does not exist; subsequent restarts leave it unchanged. If the email belongs to a student/teacher, startup refuses rather than promoting it. Sign in using the new email or username and that password.
+
+**Immediately remove the three `SECONDARY_ADMIN_*` variables from Railway after verifying access**, then restart normally. The account persists in PostgreSQL; deleting these variables does not delete the administrator. Never commit the actual credentials, use example or shared passwords, or rely on this mechanism to reset an existing admin. The old admin is preserved for an authenticated reset or later review.
