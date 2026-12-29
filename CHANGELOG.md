@@ -16,6 +16,8 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Made **Create Category**, **Add Subject**, **Create Exam Set** and **Add Previous Paper** on-demand editor flows. Their forms no longer load alongside the lists, while existing edit/save/publish actions remain available.
+
 - Replaced the permanent Create Account form on the Admin Users screen with a **Create User** button that opens a keyboard-accessible modal.
 - Added configurable user list columns (User ID, Username, Email, Role, Actions), browser-local preference persistence and restore-defaults control.
 
