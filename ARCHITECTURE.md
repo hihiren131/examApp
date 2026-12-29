@@ -126,3 +126,7 @@ Exam sets reuse the existing courses, course_exams, enrollments and exam_categor
 ### Shared exam category dashboard
 
 GET/POST /staff/exam-categories and PUT /staff/exam-categories/{id} expose shared category management to administrators and teachers, with origin checks on writes, database uniqueness and row locks on edits. Teachers may create active categories and edit names/descriptions without changing visibility; only administrators may archive/restore. Legacy admin category routes remain administrator-only. Existing exam, set and paper foreign keys remain unchanged; no schema migration. The dedicated staff tab uses the same-origin gateway.
+
+### Exam set promotional metadata
+
+Migration 0009_course_presentation adds course_presentations and course_covers (one-to-one course FK). Existing course rows are unchanged. Optional promotions include exact integer paise prices, JSON arrays of tags/highlights, and a separately served normalized WebP cover (Pillow validation, 2 MiB input, 16 MP, 1280×720 maximum bounding box, ≤400 KiB stored, original image metadata removed). Course listings retrieve only cover URLs, not bytes. Staff GET /staff/exam-sets/{id}/cover is protected; public GET /catalogue/exam-sets/{id}/cover requires published set/active category. Existing POST/PUT staff set routes save promotion atomically; PUT /staff/exam-sets/{id}/presentation is role/origin/revision checked and cannot modify membership or access. Payment entitlement is unchanged. The same-origin gateway limits set-write request bodies to 3 MiB.

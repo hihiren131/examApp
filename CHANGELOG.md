@@ -1,3 +1,7 @@
+## Exam set catalogue cards and promotion
+
+- Added staff image upload, description, tags, highlights, INR original and sale prices, calculated discount and responsive live preview. Public/student cards use distinct examApp cover design, actual exam/question counts, and honest pricing. Published set marketing details can be updated without changing memberships. Additive migration 0009_course_presentation.
+
 ## Shared exam category dashboard
 
 - Added a dedicated searchable Exam categories dashboard for Admin and Teacher with create/edit and status filters. Archive/restore remains admin-only; existing category IDs and relationships are preserved. No migration required.

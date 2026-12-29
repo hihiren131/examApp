@@ -22,7 +22,7 @@ class MigrationTests(unittest.TestCase):
                 return result.stdout
 
             run("-m", "alembic", "upgrade", "head")
-            self.assertIn("0008_gujarat_papers", run("-m", "alembic", "current"))
+            self.assertIn("0009_course_presentation", run("-m", "alembic", "current"))
             run("-m", "alembic", "check")
             run("-c", """
 from sqlalchemy import select, func
@@ -65,6 +65,33 @@ with SessionLocal() as db:
 """)
             run("-m", "alembic", "upgrade", "head")
 
+    def test_course_presentation_upgrade_preserves_existing_sets(self):
+        backend = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temp:
+            env = dict(os.environ, DATABASE_URL=f"sqlite:///{Path(temp) / 'course.db'}",
+                       JWT_SECRET="course-migration-test-" + "x" * 40)
+            def run(*args):
+                result = subprocess.run([sys.executable, *args], cwd=backend, env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            run("-m","alembic","upgrade","0008_gujarat_papers")
+            run("-c", """
+from app.main import engine
+from sqlalchemy import text
+with engine.begin() as conn:
+    cid=conn.scalar(text("select id from exam_categories where name='GPSC'"))
+    conn.execute(text("insert into courses (id,category_id,title,description,access_type,published,revision) values (91,:cid,'Existing set','Kept','paid',true,7)"),{'cid':cid})
+""")
+            run("-m","alembic","upgrade","head")
+            run("-m","alembic","check")
+            run("-c","""
+from app.main import SessionLocal
+from app.catalogue import Course, CoursePresentation, CourseCover
+with SessionLocal() as db:
+    c=db.get(Course,91)
+    assert c.title=='Existing set' and c.description=='Kept' and c.published and c.revision==7
+    assert db.get(CoursePresentation,91) is None and db.get(CourseCover,91) is None
+""")
+
     def test_adopt_precreated_schema_without_losing_data(self):
         backend = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as temp:
@@ -89,6 +116,6 @@ with SessionLocal() as db:
     user = db.scalar(select(User).where(User.email == 'ravi@example.com'))
     assert user.id == original_id and user.username is None and user.role == 'teacher'
     assert password_hash.verify('existing-password', user.password_hash)
-    assert db.scalar(text('SELECT version_num FROM alembic_version')) == '0008_gujarat_papers'
+    assert db.scalar(text('SELECT version_num FROM alembic_version')) == '0009_course_presentation'
 """], cwd=backend, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

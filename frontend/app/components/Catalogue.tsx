@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import StudentExams from "./StudentExams";
+import {SetCard,SetCover,SetPrice} from "./ExamSetCard";
 
 export type Category = {id:number;name:string;description:string;active:boolean};
 export type PreviousPaper = {id:number;category_id:number;title:string;year:number;source_name:string;source_url:string;published:boolean};
 export type ExamCard = {id:number;title:string;description:string;duration_minutes:number;question_count:number;requires_access:boolean;published:boolean;category_id:number|null;is_sample:boolean;sample_retired:boolean};
-export type Course = {id:number;title:string;description:string;category_id:number;access_type:"free"|"paid";published:boolean;revision:number;exam_ids:number[]};
+export type Course = {id:number;title:string;description:string;category_id:number;access_type:"free"|"paid";published:boolean;revision:number;exam_ids:number[];price_paise:number|null;sale_price_paise:number|null;tags:string[];highlights:string[];cover_url:string|null};
 export type CatalogueTarget = {examId?:number;courseId?:number};
 export type CatalogueData = {categories:Category[];exams:ExamCard[];courses:Course[];papers:PreviousPaper[];enrolled_ids?:number[];completed_exam_ids?:number[];in_progress_exam_ids?:number[]};
 
@@ -34,13 +35,7 @@ function ExamTile({exam,onOpen,completed=false,active=false}:{exam:ExamCard;onOp
 function CourseTile({course,data,onOpen}:{course:Course;data:CatalogueData;onOpen:()=>void}){
   const enrolled=data.enrolled_ids?.includes(course.id);
   const completed=course.exam_ids.filter(id=>data.completed_exam_ids?.includes(id)).length;
-  return <article className="catalogue-tile course-tile">
-    <div className="catalogue-tile-meta"><Access paid={course.access_type==="paid"}/><span>{data.categories.find(c=>c.id===course.category_id)?.name}</span></div>
-    <h3>{course.title}</h3>{course.description&&<p>{course.description}</p>}
-    <div className="catalogue-facts"><span>{course.exam_ids.length} {course.exam_ids.length===1?"exam":"exams"}</span>{enrolled&&<span>{completed} completed</span>}</div>
-    {enrolled&&<progress max={Math.max(course.exam_ids.length,1)} value={completed} aria-label="Exam set progress"/>}
-    <button className="catalogue-outline" onClick={onOpen}>{enrolled?"Continue set":"View exam set"}</button>
-  </article>;
+  return <SetCard course={course} category={data.categories.find(c=>c.id===course.category_id)?.name??""} exams={data.exams} enrolled={enrolled} completed={completed} onOpen={onOpen}/>;
 }
 
 function Browse({data,onExam,onCourse}:{data:CatalogueData;onExam:(id:number)=>void;onCourse:(id:number)=>void}){
@@ -52,7 +47,7 @@ function Browse({data,onExam,onCourse}:{data:CatalogueData;onExam:(id:number)=>v
   const text=query.trim().toLowerCase();
   const matches=(o:{title:string;description:string})=>!text||(o.title+" "+o.description).toLowerCase().includes(text);
   const exams=data.exams.filter(e=>!e.sample_retired&&(e.category_id===null||activeIds.has(e.category_id))&&(category===null||e.category_id===category)&&matches(e)&&(access==="all"||e.requires_access===(access==="paid")));
-  const courses=data.courses.filter(c=>activeIds.has(c.category_id)&&(category===null||c.category_id===category)&&matches(c)&&(access==="all"||c.access_type===access));
+  const courses=data.courses.filter(c=>activeIds.has(c.category_id)&&(category===null||c.category_id===category)&&(matches(c)||c.tags?.some(t=>t.toLowerCase().includes(text))||c.highlights?.some(t=>t.toLowerCase().includes(text)))&&(access==="all"||c.access_type===access));
   const papers=(data.papers??[]).filter(p=>(category===null||p.category_id===category)&&(!text||(p.title+" "+p.year+" "+p.source_name).toLowerCase().includes(text)));
   return <section className="catalogue-browse" id="browse">
     <aside className="catalogue-filters"><h2>Exam categories</h2>
@@ -64,7 +59,7 @@ function Browse({data,onExam,onCourse}:{data:CatalogueData;onExam:(id:number)=>v
       <nav className="catalogue-student-nav" aria-label="Offering type"><button aria-pressed={view==="tests"} className={view==="tests"?"active":""} onClick={()=>{setView("tests");setQuery("");}}>Practice tests &amp; sets</button><button aria-pressed={view==="papers"} className={view==="papers"?"active":""} onClick={()=>{setView("papers");setQuery("");}}>Previous papers</button></nav>
       <div className="catalogue-search"><input aria-label="Search catalogue" placeholder={view==="papers"?"Search papers by year or exam":"Search tests and sets"} value={query} onChange={e=>setQuery(e.target.value)}/>{view==="tests"&&<select aria-label="Access type" value={access} onChange={e=>setAccess(e.target.value)}><option value="all">All access</option><option value="free">Free</option><option value="paid">Paid</option></select>}</div>
       {view==="papers"?<section><h3 className="catalogue-section-title">Previous papers</h3><p className="sub">Original exam paper reference links. Opens the external source; papers are not timed mock tests.</p>{papers.length===0?<div className="catalogue-empty">No previous papers match your selection.</div>:data.categories.filter(c=>papers.some(p=>p.category_id===c.id)).map(c=><section key={c.id}><h3 className="catalogue-section-title">{c.name}</h3><div className="catalogue-grid">{papers.filter(p=>p.category_id===c.id).map(p=><article key={p.id} className="catalogue-tile"><div className="catalogue-tile-meta"><span>{p.year}</span><span>Previous paper</span></div><h3>{p.title}</h3><p>{p.source_name}</p><a className="catalogue-outline" href={p.source_url} target="_blank" rel="noopener noreferrer">Open paper source ↗</a></article>)}</div></section>)}</section>:<>
-      {courses.length>0&&<><h3 className="catalogue-section-title">Exam sets</h3><div className="catalogue-grid">{courses.map(c=><CourseTile key={c.id} data={data} course={c} onOpen={()=>onCourse(c.id)}/>)}</div></>}
+      {courses.length>0&&<><h3 className="catalogue-section-title">Exam sets</h3><div className="catalogue-grid set-grid">{courses.map(c=><CourseTile key={c.id} data={data} course={c} onOpen={()=>onCourse(c.id)}/>)}</div></>}
       {exams.length>0&&<><h3 className="catalogue-section-title">Individual exams</h3><div className="catalogue-grid">{exams.map(e=><ExamTile key={e.id} exam={e} active={data.in_progress_exam_ids?.includes(e.id)} completed={data.completed_exam_ids?.includes(e.id)} onOpen={()=>onExam(e.id)}/>)}</div></>}
       {exams.length===0&&courses.length===0&&<div className="catalogue-empty"><h3>No matching offerings</h3><p>Try a different category or search. New tests appear here when published.</p></div>}</>}
     </div>
@@ -76,7 +71,10 @@ function CourseDetail({course,data,onBack,onExam,onEnroll,busy,student,error}:{c
   const exams=course.exam_ids.map(id=>data.exams.find(e=>e.id===id)).filter((e):e is ExamCard=>!!e);
   return <section className="catalogue-detail">
     <button className="catalogue-text" onClick={onBack}>← Back to catalogue</button>
-    <div className="catalogue-detail-intro"><div><Access paid={course.access_type==="paid"}/><h2>{course.title}</h2><p>{course.description}</p><p>{exams.length} {exams.length===1?"exam":"exams"} · {data.categories.find(c=>c.id===course.category_id)?.name}</p></div><div>
+    <div className="catalogue-detail-intro set-detail-intro"><div><SetCover course={course} category={data.categories.find(c=>c.id===course.category_id)?.name??""}/></div><div><Access paid={course.access_type==="paid"}/><h2>{course.title}</h2><p>{course.description}</p><p>{exams.length} {exams.length===1?"exam":"exams"} · {exams.reduce((sum,e)=>sum+e.question_count,0)} questions · {data.categories.find(c=>c.id===course.category_id)?.name}</p>
+      {!!course.tags?.length&&<div className="set-tags">{course.tags.map(t=><span key={t}>{t}</span>)}</div>}
+      <SetPrice course={course}/>
+      {!!course.highlights?.length&&<ul className="set-highlights">{course.highlights.map(h=><li key={h}>{h}</li>)}</ul>}
       {course.access_type==="paid"?<p className="catalogue-note">Purchasing is not available yet. Free individual exams remain available separately.</p>:enrolled?<span className="catalogue-access is-free">Enrolled</span>:<button className="catalogue-solid" disabled={busy} onClick={onEnroll}>{student?(busy?"Enrolling…":"Enroll for free"):"Sign in to enroll"}</button>}
       {error&&<p className="message" role="alert">{error}</p>}
     </div></div>
@@ -114,7 +112,7 @@ export function StudentPortal({name,target}:{name:string;target?:CatalogueTarget
     <nav className="catalogue-student-nav" aria-label="Student navigation">{[["browse","Browse"],["courses","My exam sets"],["exams","My exams"]].map(([id,label])=><button key={id} aria-current={tab===id?"page":undefined} className={tab===id?"active":""} onClick={()=>change(id as typeof tab)}>{label}</button>)}</nav>
     {tab==="exams"?<><div className="catalogue-exam-filter">{examId!==null&&<button className="catalogue-text" onClick={()=>setExamId(null)}>← Show all exams</button>}</div><StudentExams key={examId??"all"} filterExamId={examId}/></>:error?<p className="message" role="alert">{error} <button className="catalogue-text" onClick={load}>Retry</button></p>:!data?<p role="status">Loading your workspace…</p>:course?<CourseDetail course={course} data={data} onBack={()=>{setCourseId(null);setNotice("");}} onExam={openExam} onEnroll={enroll} busy={busy} student error={notice}/>:<>
       <section className="student-welcome"><div><h1>Welcome, {name}</h1><p>Pick up your preparation or discover a new test.</p></div><div className="student-metrics"><div><strong>{data.enrolled_ids?.length??0}</strong><span>Courses enrolled</span></div><div><strong>{data.completed_exam_ids?.length??0}</strong><span>Exams completed</span></div><div><strong>{data.in_progress_exam_ids?.length??0}</strong><span>In progress</span></div></div></section>
-      {tab==="browse"?<Browse data={data} onExam={openExam} onCourse={setCourseId}/>:<section><h2>My exam sets</h2>{data.courses.filter(c=>data.enrolled_ids?.includes(c.id)).length?<div className="catalogue-grid">{data.courses.filter(c=>data.enrolled_ids?.includes(c.id)).map(c=><CourseTile key={c.id} course={c} data={data} onOpen={setCourseId.bind(null,c.id)}/>)}</div>:<div className="catalogue-empty"><h3>No enrolled courses yet</h3><p>Explore free exam sets to get started.</p><button className="catalogue-solid" onClick={()=>change("browse")}>Browse exam sets</button></div>}</section>}
+      {tab==="browse"?<Browse data={data} onExam={openExam} onCourse={setCourseId}/>:<section><h2>My exam sets</h2>{data.courses.filter(c=>data.enrolled_ids?.includes(c.id)).length?<div className="catalogue-grid set-grid">{data.courses.filter(c=>data.enrolled_ids?.includes(c.id)).map(c=><CourseTile key={c.id} course={c} data={data} onOpen={setCourseId.bind(null,c.id)}/>)}</div>:<div className="catalogue-empty"><h3>No enrolled courses yet</h3><p>Explore free exam sets to get started.</p><button className="catalogue-solid" onClick={()=>change("browse")}>Browse exam sets</button></div>}</section>}
     </>}
   </div>;
 }

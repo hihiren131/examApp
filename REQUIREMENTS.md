@@ -83,3 +83,7 @@ The public catalogue defaults to six Gujarat government exam groups: GPSC, GSSSB
 The expanded free practice test retains the seven original questions and adds three Gujarati, three English and four Reasoning questions. Language-specific sections remain in their respective languages regardless of exam-language preference. Previous attempts must remain unchanged.
 
 The catalogue and new-attempt flow expose one current sample test; the old version is history-only, with existing attempts resumable and reviewable.
+
+### Exam set presentation and pricing
+
+Admin and Teacher may configure an optional cover image (static PNG/JPEG/WebP ≤2 MiB and ≤16 MP), description, up to four unique searchable tags (24 characters each), up to five highlights (80 characters each), original INR price and optional lower sale price (integer paise, maximum ₹100,000, both positive). A free set cannot have prices; an unpriced paid set shows pricing coming soon. Percent off is derived from the displayed amounts, not an independent editable claim. Cards show the real exam and question counts, optional free previews, and an original examApp cover when no image is uploaded. Published set presentation may be edited with a current revision without changing title, category, access type, membership, enrollments or results. Payment remains disabled.

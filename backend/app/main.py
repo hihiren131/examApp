@@ -225,6 +225,10 @@ async def validation_error(request: Request, exc: RequestValidationError):
             details.append({"loc": ["body", field] if field else ["body"],
                             "msg": message, "type": error["type"]})
         return JSONResponse({"detail": details}, status_code=422)
+    if request.url.path.startswith(("/staff/exam-sets", "/admin/catalogue/courses")):
+        # Do not reflect uploaded image payloads or other untrusted input.
+        return JSONResponse({"detail": [{"loc": e["loc"], "msg": e["msg"], "type": e["type"]}
+                                        for e in exc.errors()]}, status_code=422)
     return await request_validation_exception_handler(request, exc)
 
 

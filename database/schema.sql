@@ -126,6 +126,13 @@ CREATE TABLE previous_papers (
 );
 CREATE INDEX ix_previous_papers_category_id ON previous_papers (category_id);
 
+CREATE TABLE course_covers (
+	course_id INTEGER NOT NULL,
+	image BYTEA NOT NULL,
+	PRIMARY KEY (course_id),
+	FOREIGN KEY(course_id) REFERENCES courses (id) ON DELETE CASCADE
+);
+
 CREATE TABLE course_exams (
 	course_id INTEGER NOT NULL,
 	exam_id INTEGER NOT NULL,
@@ -135,6 +142,18 @@ CREATE TABLE course_exams (
 	CHECK (position > 0),
 	FOREIGN KEY(course_id) REFERENCES courses (id),
 	FOREIGN KEY(exam_id) REFERENCES exams (id)
+);
+
+CREATE TABLE course_presentations (
+	course_id INTEGER NOT NULL,
+	price_paise INTEGER,
+	sale_price_paise INTEGER,
+	tags JSON NOT NULL,
+	highlights JSON NOT NULL,
+	PRIMARY KEY (course_id),
+	CHECK (price_paise IS NULL OR (price_paise > 0 AND price_paise <= 10000000)),
+	CHECK (sale_price_paise IS NULL OR (price_paise IS NOT NULL AND sale_price_paise > 0 AND sale_price_paise < price_paise)),
+	FOREIGN KEY(course_id) REFERENCES courses (id) ON DELETE CASCADE
 );
 
 CREATE TABLE enrollments (

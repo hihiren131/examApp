@@ -38,10 +38,19 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     const edgeIp = request.headers.get("x-real-ip");
     if (edgeIp) headers.set("x-exam-client-ip", edgeIp);
 
+    const isSetWrite = !["GET", "HEAD"].includes(request.method) &&
+      ((path[0] === "staff" && path[1] === "exam-sets") ||
+       (path[0] === "admin" && path[1] === "catalogue" && path[2] === "courses"));
+    const limit = 3 * 1024 * 1024;
+    if (isSetWrite && Number(request.headers.get("content-length") || 0) > limit) {
+      return jsonError(413, "Exam set request is too large.");
+    }
+    const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
+    if (isSetWrite && body && body.byteLength > limit) return jsonError(413, "Exam set request is too large.");
     const upstream = await fetch(target, {
       method: request.method,
       headers,
-      body: ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer(),
+      body,
       cache: "no-store",
       redirect: "manual",
       signal: AbortSignal.timeout(60_000),
@@ -55,6 +64,8 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     if (retryAfter) responseHeaders.set("Retry-After", retryAfter);
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);
+    const noSniff = upstream.headers.get("x-content-type-options");
+    if (noSniff) responseHeaders.set("x-content-type-options", noSniff);
     for (const cookie of upstream.headers.getSetCookie()) responseHeaders.append("set-cookie", cookie);
     return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
   } catch (error) {

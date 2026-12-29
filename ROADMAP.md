@@ -57,3 +57,6 @@ Agree requirements and acceptance criteria; update models/migrations/API/UI and 
 - Sample practice: expanded Gujarati, English and Reasoning questions prepared for the hosted test environment; verify both language modes and original attempts after release.
 
 - Sample consolidation: verify the single current sample entry and historic attempt review after deployment.
+
+- [x] Exam set cover, pricing, tags, highlights and catalogue-card preview.
+- [ ] Payment checkout, entitlements, refund rules and object storage migration if image usage grows.

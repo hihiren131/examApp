@@ -3,9 +3,9 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func, select, delete
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, JSON, LargeBinary, UniqueConstraint, func, select, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -14,6 +14,7 @@ from .exams import Exam, ExamType, ExamSection, Question, ExamAttempt, require_s
 
 from .paper_seed_0008 import CATEGORIES
 from .authoring import require_staff
+from .course_media import MAX_ENCODED, normalize_cover
 
 DEFAULT_CATEGORIES = tuple(name for name, _ in CATEGORIES)
 
@@ -51,6 +52,25 @@ class Course(Base):
     access_type: Mapped[str] = mapped_column(String(8))
     published: Mapped[bool] = mapped_column(Boolean, default=False)
     revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+
+class CoursePresentation(Base):
+    __tablename__ = "course_presentations"
+    __table_args__ = (
+        CheckConstraint("price_paise IS NULL OR (price_paise > 0 AND price_paise <= 10000000)"),
+        CheckConstraint("sale_price_paise IS NULL OR (price_paise IS NOT NULL AND sale_price_paise > 0 AND sale_price_paise < price_paise)"),
+    )
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True)
+    price_paise: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sale_price_paise: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    highlights: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+
+class CourseCover(Base):
+    __tablename__ = "course_covers"
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True)
+    image: Mapped[bytes] = mapped_column(LargeBinary)
+
 
 class CourseExam(Base):
     __tablename__ = "course_exams"
@@ -97,13 +117,39 @@ class PaperInput(Input):
 class CategoryLinkInput(Input):
     category_id: int | None = Field(default=None, gt=0)
 
-class CourseInput(Input):
-    title: str = Field(min_length=1, max_length=200)
+class PresentationInput(Input):
     description: str = Field(default="", max_length=3000)
+    price_paise: int | None = Field(default=None, gt=0, le=10000000, strict=True)
+    sale_price_paise: int | None = Field(default=None, gt=0, le=10000000, strict=True)
+    tags: list[str] = Field(default_factory=list, max_length=4)
+    highlights: list[str] = Field(default_factory=list, max_length=5)
+    cover_base64: str | None = Field(default=None, max_length=MAX_ENCODED)
+    remove_cover: bool = False
+    revision: int = Field(default=0, ge=0)
+
+    @field_validator("tags", "highlights")
+    @classmethod
+    def valid_labels(cls, values, info):
+        limit = 24 if info.field_name == "tags" else 80
+        normalized = [" ".join(v.split()) for v in values]
+        if any(not v or len(v) > limit for v in normalized):
+            raise ValueError(f"Each item must contain 1–{limit} characters.")
+        if len({v.casefold() for v in normalized}) != len(normalized):
+            raise ValueError("Duplicate items are not allowed.")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_presentation(self):
+        if self.cover_base64 is not None and self.remove_cover:
+            raise ValueError("Choose either upload or remove cover.")
+        return self
+
+
+class CourseInput(PresentationInput):
+    title: str = Field(min_length=1, max_length=200)
     category_id: int = Field(gt=0)
     access_type: Literal["free", "paid"] = "free"
     exam_ids: list[int] = Field(default_factory=list, max_length=100)
-    revision: int = Field(default=0, ge=0)
     published: bool = False
 
     @field_validator("exam_ids")
@@ -167,9 +213,19 @@ def course_rows(db, exams, public=True):
                                .order_by(CourseExam.course_id, CourseExam.position)):
         if eid in valid:
             links.setdefault(cid, []).append(eid)
+    rows = list(db.scalars(stmt))
+    ids = [c.id for c in rows]
+    promos = {p.course_id: p for p in db.scalars(select(CoursePresentation).where(CoursePresentation.course_id.in_(ids)))}
+    covers = set(db.scalars(select(CourseCover.course_id).where(CourseCover.course_id.in_(ids))))
     return [dict(id=c.id, title=c.title, description=c.description, category_id=c.category_id,
                  access_type=c.access_type, published=c.published, revision=c.revision,
-                 exam_ids=links.get(c.id, [])) for c in db.scalars(stmt)]
+                 exam_ids=links.get(c.id, []),
+                 price_paise=promos[c.id].price_paise if c.id in promos else None,
+                 sale_price_paise=promos[c.id].sale_price_paise if c.id in promos else None,
+                 tags=promos[c.id].tags if c.id in promos else [],
+                 highlights=promos[c.id].highlights if c.id in promos else [],
+                 cover_url=(f"/api/{'catalogue' if public else 'staff'}/exam-sets/{c.id}/cover?v={c.revision}" if c.id in covers else None))
+            for c in rows]
 
 def snapshot(db, public=True):
     exams = exam_rows(db, public)
@@ -281,6 +337,73 @@ def categorize_exam(exam_id: int, data: CategoryLinkInput, db: Session = Depends
     db.commit()
     return {"exam_id": exam_id, "category_id": data.category_id}
 
+def apply_presentation(db, row, data):
+    """Staff writes use the course revision and lock; cover data is never in listings."""
+    promo = db.get(CoursePresentation, row.id)
+    old_price = promo.price_paise if promo else None
+    old_sale = promo.sale_price_paise if promo else None
+    price = data.price_paise if "price_paise" in data.model_fields_set else old_price
+    sale = data.sale_price_paise if "sale_price_paise" in data.model_fields_set else old_sale
+    if row.access_type == "free":
+        if ("price_paise" in data.model_fields_set and data.price_paise is not None
+                or "sale_price_paise" in data.model_fields_set and data.sale_price_paise is not None):
+            raise HTTPException(422, "Free sets cannot have a price or discount.")
+        price = sale = None
+    if sale is not None and (price is None or sale >= price):
+        raise HTTPException(422, "Discounted price must be lower than the original price.")
+    if promo is None:
+        promo = CoursePresentation(course_id=row.id, tags=[], highlights=[])
+        db.add(promo)
+    promo.price_paise, promo.sale_price_paise = price, sale
+    if "tags" in data.model_fields_set:
+        promo.tags = data.tags
+    if "highlights" in data.model_fields_set:
+        promo.highlights = data.highlights
+    if data.cover_base64 is not None:
+        image = normalize_cover(data.cover_base64)
+        cover = db.get(CourseCover, row.id)
+        if cover is None:
+            db.add(CourseCover(course_id=row.id, image=image))
+        else:
+            cover.image = image
+    elif data.remove_cover:
+        cover = db.get(CourseCover, row.id)
+        if cover is not None:
+            db.delete(cover)
+
+
+@router.get("/catalogue/exam-sets/{course_id}/cover")
+def public_course_cover(course_id: int, db: Session = Depends(get_db)):
+    image = db.scalar(select(CourseCover.image).join(Course).join(ExamCategory)
+                      .where(CourseCover.course_id == course_id, Course.published.is_(True), ExamCategory.active.is_(True)))
+    if image is None:
+        raise HTTPException(404, "Cover not found.")
+    return Response(image, media_type="image/webp", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/staff/exam-sets/{course_id}/cover", dependencies=[Depends(require_staff)])
+def staff_course_cover(course_id: int, db: Session = Depends(get_db)):
+    image = db.scalar(select(CourseCover.image).where(CourseCover.course_id == course_id))
+    if image is None:
+        raise HTTPException(404, "Cover not found.")
+    return Response(image, media_type="image/webp", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.put("/staff/exam-sets/{course_id}/presentation", dependencies=staff_guard)
+def update_course_presentation(course_id: int, data: PresentationInput, db: Session = Depends(get_db)):
+    row = db.scalar(select(Course).where(Course.id == course_id).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Exam set not found.")
+    if row.revision != data.revision:
+        raise HTTPException(409, "Exam set was updated. Refresh before editing.")
+    if "description" in data.model_fields_set:
+        row.description = data.description
+    apply_presentation(db, row, data)
+    row.revision += 1
+    db.commit()
+    return {"id": row.id, "revision": row.revision}
+
+
 def save_course(db, row, data):
     active_category(db, data.category_id)
     exams = {e.id: e for e in db.scalars(select(Exam).where(Exam.id.in_(data.exam_ids))
@@ -303,6 +426,7 @@ def save_course(db, row, data):
     row.revision = (row.revision or 0) + 1
     db.add(row)
     db.flush()
+    apply_presentation(db, row, data)
     db.execute(delete(CourseExam).where(CourseExam.course_id == row.id))
     db.add_all([CourseExam(course_id=row.id, exam_id=eid, position=pos)
                 for pos, eid in enumerate(data.exam_ids, 1)])

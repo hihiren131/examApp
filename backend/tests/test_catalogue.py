@@ -140,6 +140,49 @@ with TestClient(app) as admin, TestClient(app) as guest, TestClient(app) as stud
     assert admin.put(target,json={**payload,'revision':revision+1,'published':True}).status_code==409
     assert admin.post('/staff/exams/'+str(free)+'/return-to-draft',json={'revision':2}).status_code==409
     assert guest.get('/catalogue').json()['courses'][0]['exam_ids']==[free]
+    from PIL import Image
+    from io import BytesIO
+    import base64
+    stream=BytesIO()
+    Image.new('RGB',(800,450),'#176b60').save(stream,'PNG')
+    image=base64.b64encode(stream.getvalue()).decode()
+    paid_promo={**payload,'title':'Promotional set','access_type':'paid','exam_ids':[free,paid],
+                'price_paise':49900,'sale_price_paise':29900,'tags':['New','Topic-wise'],
+                'highlights':['Detailed solutions','Bilingual questions'],'cover_base64':image}
+    for invalid in ({'sale_price_paise':50000},{'price_paise':None},{'tags':['New','new']},{'tags':['x'*25]},
+                    {'cover_base64':'not-base64'}, {'price_paise':1.5},{'access_type':'free','exam_ids':[free]}):
+        resp=teacher.post('/staff/exam-sets',json={**paid_promo,**invalid})
+        assert resp.status_code==422,(invalid,resp.text)
+    promo=teacher.post('/staff/exam-sets',json=paid_promo)
+    assert promo.status_code==201,promo.text
+    promo_id=promo.json()['id']
+    cover=f'/staff/exam-sets/{promo_id}/cover'
+    public_cover=f'/catalogue/exam-sets/{promo_id}/cover'
+    assert guest.get(cover).status_code==401
+    assert student.get(cover).status_code==403
+    assert guest.get(public_cover).status_code==404
+    assert teacher.get(cover).status_code==200
+    assert teacher.get(cover).headers['content-type']=='image/webp'
+    row=next(x for x in teacher.get('/staff/exam-sets').json()['courses'] if x['id']==promo_id)
+    assert row['price_paise']==49900 and row['sale_price_paise']==29900 and row['tags']==['New','Topic-wise']
+    assert 'cover_base64' not in row and row['cover_url'].startswith('/api/staff/exam-sets/')
+    resp=teacher.put(f'/staff/exam-sets/{promo_id}',json={**paid_promo,'cover_base64':None,'published':True,'revision':promo.json()['revision']})
+    assert resp.status_code==200,resp.text
+    assert guest.get(public_cover).status_code==200
+    visible=next(x for x in guest.get('/catalogue').json()['courses'] if x['id']==promo_id)
+    assert visible['cover_url'].startswith('/api/catalogue/exam-sets/') and visible['price_paise']==49900
+    edit_url=f'/staff/exam-sets/{promo_id}/presentation'
+    edit={'revision':resp.json()['revision'],'description':'Updated public details','price_paise':59900,'sale_price_paise':39900,'remove_cover':True}
+    assert student.put(edit_url,json=edit).status_code==403
+    assert teacher.put(edit_url,json=edit,headers={'Origin':'https://evil.example'}).status_code==403
+    assert teacher.put(edit_url,json={**edit,'revision':0}).status_code==409
+    assert teacher.put(edit_url,json={**edit,'exam_ids':[]}).status_code==422
+    assert teacher.put(edit_url,json=edit).status_code==200
+    changed=next(x for x in guest.get('/catalogue').json()['courses'] if x['id']==promo_id)
+    assert changed['exam_ids']==[free,paid] and changed['sale_price_paise']==39900 and changed['cover_url'] is None
+    assert guest.get(public_cover).status_code==404
+    assert teacher.put(f'/staff/exam-sets/{course}/presentation',json={'revision':revision+1,'price_paise':100}).status_code==422
+
     pay=admin.post(base+'/courses',json={**payload,'title':'Paid test series','access_type':'paid','exam_ids':[free,paid],'published':True}).json()['id']
     url='/student/catalogue/courses/'+str(course)+'/enroll'
     assert guest.post(url).status_code==401

@@ -496,11 +496,14 @@ Migration `0006_auth_security` is additive; back up the database before deployin
 
 ### Exam set workflow
 
-Admins and teachers manage categories in **Exam categories**; select Create category or Edit, then save the name and optional description. Admins alone can archive or restore visibility. Admins and teachers can create exams with an active category and a free/paid access type, optionally selecting a compatible draft exam set. In **Exam sets**, create a named set (e.g. GPSC Set 1), select its category and free/paid access, and add or reorder up to 100 existing or draft exams. Free sets accept only free exams; paid sets can include free previews. Publish all member exams before publishing the set. Published sets are locked to preserve student access. Students browse by category/access, enroll in free sets and track progress. Paid access stays locked until entitlement/payment is implemented. No migration or sample sets are required.
+Admins and teachers manage categories in **Exam categories**; select Create category or Edit, then save the name and optional description. Admins alone can archive or restore visibility. Admins and teachers can create exams with an active category and a free/paid access type, optionally selecting a compatible draft exam set. In **Exam sets**, create a named set (e.g. GPSC Set 1), select its category and free/paid access, and add or reorder up to 100 existing or draft exams. Free sets accept only free exams; paid sets can include free previews. Publish all member exams before publishing the set. Published set membership, category and access are locked to preserve student access. Students browse by category/access, enroll in free sets and track progress. Paid access stays locked until entitlement/payment is implemented. No sample sets are required.
 
 ### Gujarat previous papers
 In Admin → Exam categories, uncheck visibility to archive a category. In Admin → Catalogue → Previous papers, add a title, year, category, source name and HTTPS URL, and choose publication status. Public/student Browse → Previous papers displays linked sources by category; PDFs are not hosted by examApp. The initial migration includes two source references per Gujarat exam group.
 
+### Exam set catalogue cards
+
+In Admin or Teacher → **Exam sets**, enter a description, optional JPG/PNG/WebP cover up to 2 MiB, comma-separated tags and one highlight per line. Paid sets can have an original price and an optional lower sale price in INR; a live preview shows the discount and actual question/test counts. Free sets show Free; unpriced paid sets show pricing coming soon. Published sets permit promotion-only updates while member exams, access and category remain locked. Covers are normalized and stored in PostgreSQL for the test environment; no external image/storage service or payment integration is required. Migration 0009_course_presentation adds two tables without altering existing data; back up before upgrading.
 
 ### Recover access by provisioning a second administrator
 
