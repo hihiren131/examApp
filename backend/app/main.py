@@ -101,9 +101,48 @@ def user_out(user: User) -> UserOut:
     return UserOut(id=user.id, email=user.email, username=user.username, role=user.role)
 
 
+def provision_secondary_admin():
+    """Create one extra administrator from explicitly configured private variables.
+
+    Never modify an existing user or password. Remove these variables once the
+    extra account has been created, so future starts cannot provision more users.
+    """
+    email = os.getenv("SECONDARY_ADMIN_EMAIL", "").strip()
+    password = os.getenv("SECONDARY_ADMIN_PASSWORD", "")
+    username = os.getenv("SECONDARY_ADMIN_USERNAME", "").strip() or None
+    if not email and not password and not username:
+        return
+    if not email or not password:
+        raise RuntimeError("Set both SECONDARY_ADMIN_EMAIL and SECONDARY_ADMIN_PASSWORD, or neither.")
+    if len(password) < 12 or password.isspace():
+        raise RuntimeError("SECONDARY_ADMIN_PASSWORD must be at least 12 characters.")
+    data = Credentials(email=email, username=username, password=password, role=Role.ADMIN)
+    normalized_email = str(data.email).lower()
+    normalized_username = data.username.lower() if data.username else None
+    with SessionLocal() as db:
+        # Never overwrite, reset, or promote an existing account.
+        if db.scalar(select(User.id).where(User.email == normalized_email)) is not None:
+            return
+        if normalized_username and db.scalar(select(User.id).where(User.username == normalized_username)) is not None:
+            raise RuntimeError("SECONDARY_ADMIN_USERNAME is already in use; use another username.")
+        with hash_slots:
+            hashed = password_hash.hash(data.password)
+        db.add(User(email=normalized_email, username=normalized_username,
+                    password_hash=hashed, role=Role.ADMIN.value))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            # A second app process may have created the same account concurrently.
+            account = db.scalar(select(User).where(User.email == normalized_email))
+            if account is None or account.role != Role.ADMIN.value:
+                raise RuntimeError("Secondary administrator account conflicts with another user.") from None
+
+
 def initialize_database():
     from .db_migrations import upgrade_database
     upgrade_database()
+    provision_secondary_admin()
 
     if os.getenv("SEED_DEMO_USERS", "false").lower() == "true":
         from .seed_users import seed_demo_users
