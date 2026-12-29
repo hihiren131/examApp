@@ -84,6 +84,32 @@ class RoleAccessTests(unittest.TestCase):
                         teacher = db.scalar(select(User).where(User.email == "teacher@example.com"))
                         self.assertNotEqual(teacher.password_hash, "user-test-password")
                         self.assertTrue(password_hash.verify("user-test-password", teacher.password_hash))
+                    # Provision an additional admin without changing the original one.
+                    from app.main import provision_secondary_admin
+                    os.environ["SECONDARY_ADMIN_EMAIL"] = "second-admin@example.com"
+                    os.environ["SECONDARY_ADMIN_USERNAME"] = "secondadmin"
+                    os.environ["SECONDARY_ADMIN_PASSWORD"] = "secondary-test-password-unique"
+                    try:
+                        provision_secondary_admin()
+                        provision_secondary_admin()
+                        with SessionLocal() as db:
+                            second = db.scalar(select(User).where(User.email == "second-admin@example.com"))
+                            self.assertEqual(second.role, "admin")
+                            self.assertTrue(password_hash.verify("secondary-test-password-unique", second.password_hash))
+                            self.assertEqual(db.scalar(select(__import__("sqlalchemy").func.count()).select_from(User).where(
+                                User.email == "second-admin@example.com")), 1)
+                        with TestClient(app) as second_client:
+                            self.assertEqual(second_client.post("/auth/login", json={
+                                "identifier":"secondadmin","password":"secondary-test-password-unique"
+                            }).status_code, 200)
+                            self.assertEqual(second_client.get("/admin/users").status_code, 200)
+                        os.environ["SECONDARY_ADMIN_EMAIL"] = "teacher@example.com"
+                        with self.assertRaises(RuntimeError):
+                            provision_secondary_admin()
+                    finally:
+                        os.environ.pop("SECONDARY_ADMIN_EMAIL", None)
+                        os.environ.pop("SECONDARY_ADMIN_USERNAME", None)
+                        os.environ.pop("SECONDARY_ADMIN_PASSWORD", None)
                     from exam_checks import check_student_exam_flow
                     check_student_exam_flow(self, app, admin)
                     from authoring_checks import check_authoring
