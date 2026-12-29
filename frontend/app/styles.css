@@ -317,3 +317,23 @@ select:focus{outline:2px solid #4d67e84d}
 .admin-edit-form label{display:block;margin-top:10px}
 .admin-edit-form input,.admin-edit-form select{width:100%;max-width:460px}
 .admin-edit-form .admin-user-actions{margin-top:16px}
+
+/* Admin users: action toolbar, customizable columns and accessible create dialog. */
+.admin-users-section{min-width:0}
+.admin-users-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px}
+.admin-users-toolbar .section-heading{margin:0}
+.admin-column-picker{border:1px solid #d6e3ed;border-radius:11px;padding:12px 14px;margin:0 0 16px;display:flex;align-items:center;gap:12px 18px;flex-wrap:wrap;background:#f8fafc}
+.admin-column-picker legend{font-weight:700;padding:0 6px}
+.admin-column-option{display:inline-flex!important;align-items:center;gap:7px;margin:0!important;font-size:14px;cursor:pointer}
+.admin-column-option input{width:16px!important;height:16px;min-height:0;margin:0;accent-color:#166c60}
+.admin-user-table th,.admin-user-table td{white-space:normal;vertical-align:middle}
+.admin-modal-backdrop{position:fixed;inset:0;z-index:1100;background:rgba(13,29,43,.66);display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto}
+.admin-create-dialog{width:min(100%,500px);max-height:min(90dvh,800px);overflow-y:auto;background:#fff;border-radius:16px;box-shadow:0 20px 65px rgba(0,0,0,.26);padding:24px;color:#203040}
+.admin-create-dialog form{display:grid;gap:5px}
+.admin-create-dialog form label{margin-top:9px}
+.admin-create-dialog form input,.admin-create-dialog form select{width:100%;min-width:0}
+.admin-modal-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.admin-modal-heading h2{margin:0}
+.admin-modal-heading button{flex:none}
+.admin-modal-footer{justify-content:flex-end;margin-top:20px}
+@media(max-width:540px){.admin-create-dialog{padding:18px}.admin-modal-backdrop{padding:10px}.admin-users-toolbar>.admin-user-actions{width:100%}.admin-users-toolbar>.admin-user-actions button{flex:1 1 auto}}
