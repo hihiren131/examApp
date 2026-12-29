@@ -27,6 +27,7 @@ function NoticeBox({notice}:{notice:Notice|null}){return notice?<p className={`m
 function SubjectDashboard(){
   const [subjects,setSubjects]=useState<Subject[]>([]);
   const [editing,setEditing]=useState<number|null>(null);
+  const [subjectFormOpen,setSubjectFormOpen]=useState(false);
   const [name,setName]=useState("");
   const [description,setDescription]=useState("");
   const [query,setQuery]=useState("");
@@ -35,22 +36,23 @@ function SubjectDashboard(){
   const [notice,setNotice]=useState<Notice|null>(null);
   const load=useCallback(async()=>{setLoading(true);try{setSubjects(await api<Subject[]>("/staff/subjects"));}catch(e){setNotice({text:message(e),error:true});}finally{setLoading(false);}},[]);
   useEffect(()=>{void load();},[load]);
-  function reset(){setEditing(null);setName("");setDescription("");}
+  function reset(){setEditing(null);setSubjectFormOpen(false);setName("");setDescription("");}
+  function addSubject(){setEditing(null);setName("");setDescription("");setSubjectFormOpen(true);setNotice(null);}
   async function save(e:React.FormEvent){e.preventDefault();if(busy)return;setBusy(true);setNotice(null);
     try{const saved=await api<Subject>(editing===null?"/staff/subjects":`/staff/subjects/${editing}`,request(editing===null?"POST":"PUT",{name,description}));
       setSubjects(items=>editing===null?[...items,saved]:items.map(s=>s.id===saved.id?saved:s));setNotice({text:editing===null?"Subject added.":"Subject updated.",error:false});reset();}
     catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}
   }
   return <div>
-    <div className="staff-heading"><div><h1>Subjects</h1><p className="sub">Manage the subject catalogue used for exam sections.</p></div><button className="secondary" disabled={loading||busy} onClick={load}>Refresh</button></div>
+    <div className="staff-heading"><div><h1>Subjects</h1><p className="sub">Manage the subject catalogue used for exam sections.</p></div><div className="staff-actions"><button className="primary" disabled={busy} onClick={addSubject}>+ Add Subject</button><button className="secondary" disabled={loading||busy} onClick={load}>Refresh</button></div></div>
     <div className="staff-subject-layout">
-      <section className="section-card"><h2>{editing===null?"Add subject":"Edit subject"}</h2>
+      {subjectFormOpen&&<section className="section-card"><h2>{editing===null?"Add subject":"Edit subject"}</h2>
         <form onSubmit={save}><label htmlFor="subject-name">Subject name</label><input id="subject-name" value={name} onChange={e=>setName(e.target.value)} maxLength={150} required disabled={busy} placeholder="e.g. Computer Science"/>
         <label htmlFor="subject-description">Description (optional)</label><textarea id="subject-description" value={description} onChange={e=>setDescription(e.target.value)} rows={4} maxLength={1500} disabled={busy}/>
-        <div className="staff-actions"><button className="primary" disabled={busy}>{busy?"Saving…":editing===null?"Add subject":"Update subject"}</button>{editing!==null&&<button type="button" className="secondary" onClick={reset} disabled={busy}>Cancel</button>}</div></form><NoticeBox notice={notice}/>
-      </section>
-      <section className="section-card"><div className="staff-heading"><h2>Subject catalogue <span className="count">{subjects.length}</span></h2><input aria-label="Search subjects" placeholder="Search subjects" value={query} onChange={e=>setQuery(e.target.value)} className="staff-search"/></div>
-        {loading?<p role="status">Loading subjects…</p>:<div className="table-scroll"><table className="staff-table"><thead><tr><th>Subject</th><th>Actions</th></tr></thead><tbody>{subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).map(s=><tr key={s.id}><td><strong>{s.name}</strong>{s.description&&<small>{s.description}</small>}</td><td><button className="secondary" disabled={busy} onClick={()=>{setEditing(s.id);setName(s.name);setDescription(s.description);setNotice(null);}}>Edit</button></td></tr>)}</tbody></table>{!subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).length&&<p className="sub">No matching subjects.</p>}</div>}
+        <div className="staff-actions"><button className="primary" disabled={busy}>{busy?"Saving…":editing===null?"Add subject":"Update subject"}</button><button type="button" className="secondary" onClick={reset} disabled={busy}>Cancel</button></div></form>
+      </section>}
+      <section className="section-card"><NoticeBox notice={notice}/><div className="staff-heading"><h2>Subject catalogue <span className="count">{subjects.length}</span></h2><input aria-label="Search subjects" placeholder="Search subjects" value={query} onChange={e=>setQuery(e.target.value)} className="staff-search"/></div>
+        {loading?<p role="status">Loading subjects…</p>:<div className="table-scroll"><table className="staff-table"><thead><tr><th>Subject</th><th>Actions</th></tr></thead><tbody>{subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).map(s=><tr key={s.id}><td><strong>{s.name}</strong>{s.description&&<small>{s.description}</small>}</td><td><button className="secondary" disabled={busy} onClick={()=>{setEditing(s.id);setName(s.name);setDescription(s.description);setSubjectFormOpen(true);setNotice(null);}}>Edit</button></td></tr>)}</tbody></table>{!subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).length&&<p className="sub">No matching subjects.</p>}</div>}
       </section>
     </div>
   </div>;
