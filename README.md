@@ -528,3 +528,8 @@ Sign in as an administrator and open **User management → Accounts**. Accounts 
 ### Admin Users screen layout
 
 The **Create User** button opens the account form in a dialog; no creation fields appear until it is opened. The **Columns** control lets the administrator choose visible user table fields (User ID, Username, Email, Role and Actions), with at least one retained. Choices are saved in the current browser's local storage and can be reset with **Restore defaults**. Edit/Delete actions remain available when the Actions column is selected.
+
+
+### List-first authoring views
+
+Admin/teacher catalogues open into their respective **lists**. Select **Create Category**, **Add Subject**, **Create Exam Set**, or **Add Previous Paper** to open a dedicated editor view; select Edit next to an existing item to work with the same form. Cancel/Back returns to the list without saving. After a successful Save, the list refreshes. Nothing in the initial list view creates an item until explicitly submitted.
