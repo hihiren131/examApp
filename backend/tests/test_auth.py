@@ -110,6 +110,41 @@ class RoleAccessTests(unittest.TestCase):
                         os.environ.pop("SECONDARY_ADMIN_EMAIL", None)
                         os.environ.pop("SECONDARY_ADMIN_USERNAME", None)
                         os.environ.pop("SECONDARY_ADMIN_PASSWORD", None)
+                    # Administrators can edit users and reset another administrator,
+                    # but never remove themselves or discard linked student records.
+                    self.assertEqual([a["role"] for a in admin.get("/admin/users").json()],
+                                     ["admin", "admin", "admin", "teacher", "student", "student"])
+                    target = next(a for a in admin.get("/admin/users").json() if a["email"] == "admin@example.com")
+                    changed = admin.put(f"/admin/users/{target['id']}", json={
+                        "email": "admin@example.com", "username": "adminrecover", "role": "admin",
+                        "password": "new-admin-test-password"
+                    })
+                    self.assertEqual(changed.status_code, 200, changed.text)
+                    with TestClient(app) as recovered:
+                        self.assertEqual(recovered.post("/auth/login", json={
+                            "identifier":"adminrecover", "password":"new-admin-test-password"
+                        }).status_code, 200)
+                        self.assertEqual(recovered.get("/admin/users").status_code, 200)
+                    self.assertEqual(admin.delete(f"/admin/users/{admin.get('/auth/me').json()['id']}").status_code, 409)
+                    self.assertEqual(admin.put(f"/admin/users/{admin.get('/auth/me').json()['id']}", json={
+                        "email":"owner@example.com", "username":None, "role":"teacher"
+                    }).status_code, 409)
+                    with TestClient(app) as teacher_client:
+                        self.assertEqual(teacher_client.post("/auth/login",json={
+                            "identifier":"teacher@example.com","password":"user-test-password"
+                        }).status_code,200)
+                        self.assertEqual(teacher_client.put(f"/admin/users/{target['id']}",json={
+                            "email":"admin@example.com","username":"adminrecover","role":"admin"
+                        }).status_code,403)
+                        self.assertEqual(teacher_client.delete(f"/admin/users/{target['id']}").status_code,403)
+                    student_target = next(a for a in admin.get("/admin/users").json() if a["email"]=="student@example.com")
+                    self.assertEqual(admin.delete(f"/admin/users/{student_target['id']}").status_code,409)
+                    # A new account without linked records can be deleted safely.
+                    transient = admin.post("/admin/users",json={
+                        "email":"temporary@example.com","username":"temporary","role":"student","password":"temporary-password"
+                    }).json()
+                    self.assertEqual(admin.delete(f"/admin/users/{transient['id']}").status_code,204)
+                    self.assertEqual(admin.delete(f"/admin/users/{transient['id']}").status_code,404)
                     from exam_checks import check_student_exam_flow
                     check_student_exam_flow(self, app, admin)
                     from authoring_checks import check_authoring
