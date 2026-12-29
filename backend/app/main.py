@@ -121,7 +121,10 @@ def provision_secondary_admin():
     normalized_username = data.username.lower() if data.username else None
     with SessionLocal() as db:
         # Never overwrite, reset, or promote an existing account.
-        if db.scalar(select(User.id).where(User.email == normalized_email)) is not None:
+        existing = db.scalar(select(User).where(User.email == normalized_email))
+        if existing is not None:
+            if existing.role != Role.ADMIN.value:
+                raise RuntimeError("SECONDARY_ADMIN_EMAIL already belongs to a non-admin account.")
             return
         if normalized_username and db.scalar(select(User.id).where(User.username == normalized_username)) is not None:
             raise RuntimeError("SECONDARY_ADMIN_USERNAME is already in use; use another username.")
