@@ -151,7 +151,15 @@ function AdminDashboard({ user }: { user: User }) {
           </td>)}</tr>)}
         </tbody></table>{users.length===0&&<p className="sub">No accounts found.</p>}</div>}
       {createOpen && <div className="admin-modal-backdrop">
-        <div className="admin-create-dialog" role="dialog" aria-modal="true" aria-labelledby="create-user-title" onKeyDown={event=>{if(event.key==="Escape"){event.stopPropagation();closeCreate();}}}>
+        <div className="admin-create-dialog" role="dialog" aria-modal="true" aria-labelledby="create-user-title" onKeyDown={event=>{
+          if(event.key==="Escape"){event.stopPropagation();closeCreate();return;}
+          if(event.key==="Tab"){
+            const controls=Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),select:not([disabled])'));
+            const first=controls[0],last=controls[controls.length-1];
+            if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
+            else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
+          }
+        }}>
           <div className="admin-modal-heading"><h2 id="create-user-title">Create User</h2><button type="button" className="secondary" aria-label="Close Create User dialog" disabled={busy} onClick={closeCreate}>✕</button></div>
           <p className="sub">Create an Admin, Teacher or Student account.</p>
           <form onSubmit={createUser}>
