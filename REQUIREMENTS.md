@@ -87,3 +87,8 @@ The catalogue and new-attempt flow expose one current sample test; the old versi
 ### Exam set presentation and pricing
 
 Admin and Teacher may configure an optional cover image (static PNG/JPEG/WebP ≤2 MiB and ≤16 MP), description, up to four unique searchable tags (24 characters each), up to five highlights (80 characters each), original INR price and optional lower sale price (integer paise, maximum ₹100,000, both positive). A free set cannot have prices; an unpriced paid set shows pricing coming soon. Percent off is derived from the displayed amounts, not an independent editable claim. Cards show the real exam and question counts, optional free previews, and an original examApp cover when no image is uploaded. Published set presentation may be edited with a current revision without changing title, category, access type, membership, enrollments or results. Payment remains disabled.
+
+
+## Admin account management
+
+Administrators can edit another user's email, username and role, assign a replacement password (at least 12 characters), and delete accounts without linked exam, attempt or enrollment history. Accounts appear in Admin, Teacher, Student order and alphabetically within each role. Editing a user's credentials or role revokes existing sessions. Self-deletion and self-demotion are blocked. Deletion is refused for users with linked records; it never cascades into historical exam data. A backup admin may reset the original admin account's password without altering its exams or account ID.
