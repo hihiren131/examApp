@@ -16,6 +16,8 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Added administrator Edit/Delete controls for users, sorting Admin → Teacher → Student. Admins can reset other account passwords to recover an original admin login. Back-end ownership, origin, session invalidation and referential-history safeguards enforce the rules.
+
 - Prepared independent public catalogue, admin category and test series management, exam associations, and student Browse/My courses/My exams with free enrollment. Paid access remains locked.
 
 - Added independently admin-controlled OTP and CAPTCHA flags (off by default), Brevo delivery, Turnstile validation, security audit events, durable throttling and verified-student password recovery. Migration 0006 preserves existing user data and sessions.
