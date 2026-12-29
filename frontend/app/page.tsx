@@ -21,6 +21,42 @@ function AdminDashboard({ user }: { user: User }) {
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState("");
   const [notice, setNotice] = useState<{ message: string; error: boolean } | null>(null);
+  const [editing, setEditing] = useState<User | null>(null);
+  const [editEmail, setEditEmail] = useState("");
+  const [editUsername, setEditUsername] = useState("");
+  const [editRole, setEditRole] = useState<Role>("student");
+  const [editPassword, setEditPassword] = useState("");
+  const [removing, setRemoving] = useState<User | null>(null);
+  const roleOrder: Record<Role, number> = {admin:0, teacher:1, student:2};
+  const orderedUsers = [...users].sort((a,b)=>roleOrder[a.role]-roleOrder[b.role] || a.email.localeCompare(b.email));
+  function beginEdit(account:User) {
+    setRemoving(null);setEditing(account);setEditEmail(account.email);
+    setEditUsername(account.username||"");setEditRole(account.role);setEditPassword("");setNotice(null);
+  }
+  async function saveEdit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();if(!editing||busy)return;
+    setBusy(true);setNotice(null);
+    try {
+      const account=await api<User>(`/admin/users/${editing.id}`,{
+        method:"PUT",body:JSON.stringify({email:editEmail,username:editUsername.trim()||null,
+          role:editRole,...(editPassword?{password:editPassword}:{})})
+      });
+      setEditing(null);setEditPassword("");
+      setNotice({message:`Updated account ${account.email}.`,error:false});
+      await loadUsers();
+    } catch(error){setNotice({message:error instanceof Error?error.message:"Unable to update account.",error:true});}
+    finally {setBusy(false);}
+  }
+  async function confirmDelete() {
+    if(!removing||busy)return;
+    setBusy(true);setNotice(null);
+    try {
+      await api(`/admin/users/${removing.id}`,{method:"DELETE"});
+      setNotice({message:`Deleted account ${removing.email}.`,error:false});
+      setRemoving(null);await loadUsers();
+    } catch(error){setNotice({message:error instanceof Error?error.message:"Unable to delete account.",error:true});}
+    finally {setBusy(false);}
+  }
 
   async function loadUsers() {
     setLoading(true);
@@ -74,9 +110,24 @@ function AdminDashboard({ user }: { user: User }) {
       <section className="section-card">
         <div className="section-heading"><h2>Accounts</h2><span className="count">{users.length}</span><button className="link refresh" onClick={loadUsers} disabled={loading}>Refresh</button></div>
         {loading ? <p className="sub" role="status">Loading accounts…</p> : listError ? <p className="message" role="alert">{listError}</p> :
-          <div className="table-scroll"><table><thead><tr><th>Username</th><th>Email</th><th>Role</th></tr></thead><tbody>
-            {users.map(account => <tr key={account.id}><td>{account.username || "—"}</td><td>{account.email}{account.id === user.id && <small className="you"> (you)</small>}</td><td><span className={`role-badge ${account.role}`}>{labels[account.role]}</span></td></tr>)}
+          <div className="table-scroll"><table><thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Actions</th></tr></thead><tbody>
+            {orderedUsers.map(account => <tr key={account.id}><td>{account.username || "—"}</td><td>{account.email}{account.id === user.id && <small className="you"> (you)</small>}</td><td><span className={`role-badge ${account.role}`}>{labels[account.role]}</span></td><td><div className="admin-user-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>beginEdit(account)}>Edit</button><button type="button" className="secondary" disabled={busy||account.id===user.id} onClick={()=>{setEditing(null);setRemoving(account);setNotice(null);}}>Delete</button></div></td></tr>)}
           </tbody></table>{users.length === 0 && <p className="sub">No accounts found.</p>}</div>}
+        {editing && <form className="admin-edit-form" onSubmit={saveEdit}>
+          <h3>Edit account: {editing.username||editing.email}</h3>
+          <p className="sub">Update the account or assign a new password. Existing exam data is retained.</p>
+          <label htmlFor="edit-email">Email</label><input id="edit-email" type="email" value={editEmail} onChange={e=>setEditEmail(e.target.value)} required disabled={busy}/>
+          <label htmlFor="edit-username">Username (optional)</label><input id="edit-username" value={editUsername} onChange={e=>setEditUsername(e.target.value)} minLength={3} maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9_.\\-]{2,63}" disabled={busy}/>
+          <label htmlFor="edit-role">Role</label><select id="edit-role" value={editRole} onChange={e=>setEditRole(e.target.value as Role)} disabled={busy||editing.id===user.id}>{roles.map(r=><option key={r} value={r}>{labels[r]}</option>)}</select>
+          <label htmlFor="edit-password">New password (optional, at least 12 characters)</label>
+          <input id="edit-password" type="password" value={editPassword} onChange={e=>setEditPassword(e.target.value)} minLength={12} maxLength={128} autoComplete="new-password" placeholder="Leave blank to keep current password" disabled={busy||editing.id===user.id}/>
+          <div className="admin-user-actions"><button type="submit" className="primary" disabled={busy}>{busy?"Saving…":"Save changes"}</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setEditing(null);setEditPassword("");}}>Cancel</button></div>
+        </form>}
+        {removing && <div className="admin-edit-form" role="group" aria-label="Confirm account deletion">
+          <h3>Delete {removing.username||removing.email}?</h3>
+          <p>This action permanently deletes the account. Accounts with exams, attempts or enrollments cannot be deleted.</p>
+          <div className="admin-user-actions"><button className="primary" disabled={busy} onClick={()=>void confirmDelete()}>Confirm delete</button><button className="secondary" disabled={busy} onClick={()=>setRemoving(null)}>Cancel</button></div>
+        </div>}
       </section>
     </div>
   </>;
