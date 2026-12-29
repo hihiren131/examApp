@@ -46,14 +46,14 @@ function SubjectDashboard(){
   return <div>
     <div className="staff-heading"><div><h1>Subjects</h1><p className="sub">Manage the subject catalogue used for exam sections.</p></div><div className="staff-actions"><button className="primary" disabled={busy} onClick={addSubject}>+ Add Subject</button><button className="secondary" disabled={loading||busy} onClick={load}>Refresh</button></div></div>
     <div className="staff-subject-layout">
-      {subjectFormOpen&&<section className="section-card"><h2>{editing===null?"Add subject":"Edit subject"}</h2>
+      {subjectFormOpen&&<section className="section-card"><div className="staff-heading"><h2>{editing===null?"Add subject":"Edit subject"}</h2><button type="button" className="secondary" disabled={busy} onClick={reset}>← All subjects</button></div>
         <form onSubmit={save}><label htmlFor="subject-name">Subject name</label><input id="subject-name" value={name} onChange={e=>setName(e.target.value)} maxLength={150} required disabled={busy} placeholder="e.g. Computer Science"/>
         <label htmlFor="subject-description">Description (optional)</label><textarea id="subject-description" value={description} onChange={e=>setDescription(e.target.value)} rows={4} maxLength={1500} disabled={busy}/>
         <div className="staff-actions"><button className="primary" disabled={busy}>{busy?"Saving…":editing===null?"Add subject":"Update subject"}</button><button type="button" className="secondary" onClick={reset} disabled={busy}>Cancel</button></div></form>
       </section>}
-      <section className="section-card"><NoticeBox notice={notice}/><div className="staff-heading"><h2>Subject catalogue <span className="count">{subjects.length}</span></h2><input aria-label="Search subjects" placeholder="Search subjects" value={query} onChange={e=>setQuery(e.target.value)} className="staff-search"/></div>
+      {!subjectFormOpen&&<section className="section-card"><NoticeBox notice={notice}/><div className="staff-heading"><h2>Subject catalogue <span className="count">{subjects.length}</span></h2><input aria-label="Search subjects" placeholder="Search subjects" value={query} onChange={e=>setQuery(e.target.value)} className="staff-search"/></div>
         {loading?<p role="status">Loading subjects…</p>:<div className="table-scroll"><table className="staff-table"><thead><tr><th>Subject</th><th>Actions</th></tr></thead><tbody>{subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).map(s=><tr key={s.id}><td><strong>{s.name}</strong>{s.description&&<small>{s.description}</small>}</td><td><button className="secondary" disabled={busy} onClick={()=>{setEditing(s.id);setName(s.name);setDescription(s.description);setSubjectFormOpen(true);setNotice(null);}}>Edit</button></td></tr>)}</tbody></table>{!subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).length&&<p className="sub">No matching subjects.</p>}</div>}
-      </section>
+      </section>}
     </div>
   </div>;
 }
