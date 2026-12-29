@@ -337,3 +337,13 @@ select:focus{outline:2px solid #4d67e84d}
 .admin-modal-heading button{flex:none}
 .admin-modal-footer{justify-content:flex-end;margin-top:20px}
 @media(max-width:540px){.admin-create-dialog{padding:18px}.admin-modal-backdrop{padding:10px}.admin-users-toolbar>.admin-user-actions{width:100%}.admin-users-toolbar>.admin-user-actions button{flex:1 1 auto}}
+
+/* List-first creation workflows for categories, subjects, exam sets and papers. */
+.staff-subject-layout:has(> .section-card:only-child){grid-template-columns:minmax(0,1fr)}
+.set-admin-list-first{grid-template-columns:minmax(0,1fr)}
+.set-admin-editor-page{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.set-admin-editor-page>.exam-link{justify-self:start}
+.set-admin-editor-page>.set-preview{max-width:740px}
+.catalogue-papers-layout{display:grid;gap:16px;min-width:0}
+.catalogue-papers-layout>.staff-heading{align-items:center}
+@media (max-width:600px){.catalogue-papers-layout .staff-heading{flex-wrap:wrap}}
