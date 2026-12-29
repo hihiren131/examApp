@@ -92,3 +92,8 @@ Admin and Teacher may configure an optional cover image (static PNG/JPEG/WebP â‰
 ## Admin account management
 
 Administrators can edit another user's email, username and role, assign a replacement password (at least 12 characters), and delete accounts without linked exam, attempt or enrollment history. Accounts appear in Admin, Teacher, Student order and alphabetically within each role. Editing a user's credentials or role revokes existing sessions. Self-deletion and self-demotion are blocked. Deletion is refused for users with linked records; it never cascades into historical exam data. A backup admin may reset the original admin account's password without altering its exams or account ID.
+
+
+### Admin user management layout
+
+The Users list displays Admin, Teacher and Student accounts in that order. User creation is launched via **Create User** in a modal dialog instead of showing registration inputs in the list view. A **Columns** menu allows admins to show/hide User ID, Username, Email, Role and Actions; at least one column remains visible and preferences persist in the current browser. Edit and Delete remain available when Actions is shown.
