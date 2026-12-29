@@ -15,9 +15,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from jwt import InvalidTokenError
 from pwdlib import PasswordHash
-from pydantic import AliasChoices, BaseModel, EmailStr, Field
+from pydantic import AliasChoices, BaseModel, EmailStr, Field, ConfigDict
 from sqlalchemy import (
-    CheckConstraint, DateTime, Integer, String, func, select, text,
+    CheckConstraint, DateTime, Integer, String, func, select, text, case, or_,
 )
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError, TimeoutError as PoolTimeout
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -375,9 +375,20 @@ def logout(response: Response):
     return {"message": "Logged out."}
 
 
+class AdminUserUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: EmailStr
+    username: str | None = Field(default=None, min_length=3, max_length=64,
+                                 pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$")
+    role: Role
+    password: str | None = Field(default=None, min_length=12, max_length=128)
+
+
 @app.get("/admin/users", response_model=list[UserOut])
 def list_users(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return [user_out(user) for user in db.scalars(select(User).order_by(User.id))]
+    role_rank = case((User.role == "admin", 0), (User.role == "teacher", 1), else_=2)
+    return [user_out(user) for user in db.scalars(
+        select(User).order_by(role_rank, User.email, User.id))]
 
 
 @app.post("/admin/users", response_model=UserOut, status_code=201, dependencies=[Depends(verify_origin)])
@@ -392,8 +403,74 @@ def create_user(data: Credentials, admin: User = Depends(require_admin), db: Ses
         db.rollback()
         raise HTTPException(409, "An account with this email or username already exists.")
     db.refresh(user)
-    # Do not replace the administrator's session with the new user's session.
     return user_out(user)
+
+
+@app.put("/admin/users/{user_id}", response_model=UserOut, dependencies=[Depends(verify_origin)])
+def update_user(user_id: int, data: AdminUserUpdate, admin: User = Depends(require_admin),
+                db: Session = Depends(get_db)):
+    # Serialize changes to role and last-admin checks across concurrent editors.
+    administrators = list(db.scalars(
+        select(User).where(User.role == Role.ADMIN.value).order_by(User.id).with_for_update()))
+    account = db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if not account:
+        raise HTTPException(404, "Account not found.")
+    if account.id == admin.id and data.role.value != Role.ADMIN.value:
+        raise HTTPException(409, "You cannot remove your own administrator access.")
+    if account.role == Role.ADMIN.value and data.role.value != Role.ADMIN.value and len(administrators) <= 1:
+        raise HTTPException(409, "Cannot remove the last administrator.")
+    email = str(data.email).strip().lower()
+    username = data.username.strip().lower() if data.username else None
+    if not username:
+        username = None
+    if db.scalar(select(User.id).where(User.email == email, User.id != account.id)) is not None:
+        raise HTTPException(409, "An account with this email already exists.")
+    if username and db.scalar(select(User.id).where(User.username == username, User.id != account.id)) is not None:
+        raise HTTPException(409, "An account with this username already exists.")
+    if account.id == admin.id and data.password:
+        raise HTTPException(409, "Use your own password-change flow to update your password.")
+    changed = (account.email != email or account.username != username or account.role != data.role.value)
+    if data.password:
+        with hash_slots:
+            account.password_hash = password_hash.hash(data.password)
+        changed = True
+    account.email, account.username, account.role = email, username, data.role.value
+    if changed:
+        account.session_version += 1  # Invalidate existing sessions for the edited account.
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "An account with this email or username already exists.")
+    db.refresh(account)
+    return user_out(account)
+
+
+@app.delete("/admin/users/{user_id}", status_code=204, dependencies=[Depends(verify_origin)])
+def delete_user(user_id: int, admin: User = Depends(require_admin),
+                db: Session = Depends(get_db)):
+    from .exams import Exam, ExamAttempt
+    from .catalogue import Enrollment
+    administrators = list(db.scalars(
+        select(User).where(User.role == Role.ADMIN.value).order_by(User.id).with_for_update()))
+    account = db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if not account:
+        raise HTTPException(404, "Account not found.")
+    if account.id == admin.id:
+        raise HTTPException(409, "You cannot delete your own account.")
+    if account.role == Role.ADMIN.value and len(administrators) <= 1:
+        raise HTTPException(409, "Cannot delete the last administrator.")
+    # Do not cascade deletion into exam attempts, authored exams or course enrolments.
+    if (db.scalar(select(Exam.id).where(Exam.created_by_id == user_id).limit(1)) is not None
+        or db.scalar(select(ExamAttempt.id).where(ExamAttempt.student_id == user_id).limit(1)) is not None
+        or db.scalar(select(Enrollment.student_id).where(Enrollment.student_id == user_id).limit(1)) is not None):
+        raise HTTPException(409, "This account has exam or enrollment history and cannot be deleted.")
+    db.delete(account)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "This account has related records and cannot be deleted.")
 
 
 from . import exams, authoring, security, catalogue
