@@ -523,3 +523,8 @@ Deploy/restart the backend after setting both required variables. Its startup mi
 ### Edit, delete and recover admin accounts
 
 Sign in as an administrator and open **User management → Accounts**. Accounts are ordered Admin, Teacher, Student. **Edit** can change email, username, role or set a replacement password (minimum 12 characters), for instance resetting the original admin account using a working backup admin login. Leave New password blank to keep it unchanged. The edited account's existing sessions are invalidated, and the new credentials work immediately. **Delete** permanently removes only accounts without linked authored exams, student attempts or course enrollments; accounts with linked records cannot be deleted. An administrator cannot delete or demote their own account. Delete has a separate confirmation step.
+
+
+### Admin Users screen layout
+
+The **Create User** button opens the account form in a dialog; no creation fields appear until it is opened. The **Columns** control lets the administrator choose visible user table fields (User ID, Username, Email, Role and Actions), with at least one retained. Choices are saved in the current browser's local storage and can be reset with **Restore defaults**. Edit/Delete actions remain available when the Actions column is selected.
