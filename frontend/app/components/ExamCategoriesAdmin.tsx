@@ -71,6 +71,7 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
             <button type="button" className="secondary" disabled={busy} onClick={closeForm}>Cancel</button>
           </div>
         </form>
+        {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
       </section>}
       {!formOpen&&<section className="section-card">
         <div className="staff-heading"><h2>Category catalogue <span className="count">{categories.filter(c=>c.active).length} active</span></h2></div>
