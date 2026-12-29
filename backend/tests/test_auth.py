@@ -118,7 +118,7 @@ class RoleAccessTests(unittest.TestCase):
                     self.assertEqual(admin.get("/admin/users").status_code, 401)
                 with TestClient(app) as restarted:
                     self.assertEqual(restarted.post("/auth/login", json=data).status_code, 200)
-                    self.assertEqual(len(restarted.get("/admin/users").json()), 6)
+                    self.assertEqual(len(restarted.get("/admin/users").json()), 7)
                     # Public signup creates only students with validated profile fields.
                     with TestClient(app) as guest:
                         countries = guest.get("/auth/countries").json()
