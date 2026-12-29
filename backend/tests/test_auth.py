@@ -137,8 +137,6 @@ class RoleAccessTests(unittest.TestCase):
                             "email":"admin@example.com","username":"adminrecover","role":"admin"
                         }).status_code,403)
                         self.assertEqual(teacher_client.delete(f"/admin/users/{target['id']}").status_code,403)
-                    student_target = next(a for a in admin.get("/admin/users").json() if a["email"]=="student@example.com")
-                    self.assertEqual(admin.delete(f"/admin/users/{student_target['id']}").status_code,409)
                     # A new account without linked records can be deleted safely.
                     transient = admin.post("/admin/users",json={
                         "email":"temporary@example.com","username":"temporary","role":"student","password":"temporary-password"
@@ -147,6 +145,8 @@ class RoleAccessTests(unittest.TestCase):
                     self.assertEqual(admin.delete(f"/admin/users/{transient['id']}").status_code,404)
                     from exam_checks import check_student_exam_flow
                     check_student_exam_flow(self, app, admin)
+                    student_target = next(a for a in admin.get("/admin/users").json() if a["email"]=="student@example.com")
+                    self.assertEqual(admin.delete(f"/admin/users/{student_target['id']}").status_code,409)
                     from authoring_checks import check_authoring
                     check_authoring(self, app, admin)
                     self.assertEqual(admin.post("/auth/logout").status_code, 200)
