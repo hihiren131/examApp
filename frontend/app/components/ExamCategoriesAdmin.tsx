@@ -59,7 +59,7 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
     <div className="staff-heading"><div><h1>Exam categories</h1><p className="sub">Manage the categories used by individual exams and exam sets.</p></div><div className="staff-actions"><button className="primary" disabled={busy} onClick={()=>edit(null)}>+ Create Category</button><button className="secondary" disabled={busy||loading} onClick={load}>Refresh</button></div></div>
     <div className="staff-subject-layout">
       {formOpen&&<section className="section-card">
-        <h2>{editing?"Edit category":"Create category"}</h2>
+        <div className="staff-heading"><h2>{editing?"Edit category":"Create category"}</h2><button type="button" className="secondary" disabled={busy} onClick={closeForm}>← All categories</button></div>
         <form onSubmit={save}>
           <label htmlFor="category-name">Category name</label>
           <input id="category-name" required maxLength={100} placeholder="e.g. Gujarat High Court" value={draft.name} disabled={busy} onChange={e=>setDraft({...draft,name:e.target.value})}/>
@@ -72,7 +72,7 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
           </div>
         </form>
       </section>}
-      <section className="section-card">
+      {!formOpen&&<section className="section-card">
         <div className="staff-heading"><h2>Category catalogue <span className="count">{categories.filter(c=>c.active).length} active</span></h2></div>
         <div className="staff-actions">
           <input className="staff-search" aria-label="Search categories" placeholder="Search categories" value={query} onChange={e=>setQuery(e.target.value)}/>
@@ -84,7 +84,7 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
           {shown.map(c=><tr key={c.id}><td><strong>{c.name}</strong>{c.description&&<small>{c.description}</small>}</td><td><span className={`exam-pill ${c.active?"submitted":"in_progress"}`}>{c.active?"Active":"Archived"}</span></td><td><button className="secondary" disabled={busy} onClick={()=>edit(c)} aria-label={"Edit "+c.name}>Edit</button></td></tr>)}
           </tbody></table>{!shown.length&&<p className="sub">No matching categories.</p>}
         </div>}
-      </section>
+      </section>}
     </div>
   </div>;
 }
