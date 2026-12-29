@@ -51,6 +51,31 @@ with TestClient(app) as admin, TestClient(app) as guest, TestClient(app) as stud
 
     assert admin.put(base+'/categories/'+str(cid),json={'name':'Practice Series','description':''}).status_code==200
     assert teacher.post(base+'/categories',json={'name':'Forbidden'}).status_code==403
+    staffcats='/staff/exam-categories'
+    assert guest.get(staffcats).status_code==401
+    assert student.get(staffcats).status_code==403
+    assert guest.post(staffcats,json={'name':'Guest category'}).status_code==401
+    assert student.post(staffcats,json={'name':'Student category'}).status_code==403
+    assert admin.get(staffcats).status_code==200
+    assert teacher.get(staffcats).status_code==200
+    assert teacher.post(staffcats,json={'name':'Wrong origin'},headers={'Origin':'https://bad.example'}).status_code==403
+    assert teacher.post(staffcats,json={'name':'   '}).status_code==422
+    assert teacher.post(staffcats,json={'name':'Teacher hidden','active':False}).status_code==403
+    tc=teacher.post(staffcats,json={'name':'Teacher-created category','description':'Example'})
+    assert tc.status_code==201,tc.text
+    tid=tc.json()['id']
+    assert teacher.post(staffcats,json={'name':'  TEACHER-CREATED CATEGORY  '}).status_code==409
+    assert student.put(staffcats+'/'+str(tid),json={'name':'Forbidden'}).status_code==403
+    assert teacher.put(staffcats+'/'+str(tid),json={'name':'Teacher-edited category','description':'Updated'}).status_code==200
+    assert any(c['id']==tid and c['name']=='Teacher-edited category' for c in guest.get('/catalogue').json()['categories'])
+    assert teacher.put(staffcats+'/'+str(tid),json={'name':'Teacher-edited category','active':False}).status_code==403
+    assert admin.put(staffcats+'/'+str(tid),json={'name':'Teacher-edited category','active':False}).status_code==200
+    assert not any(c['id']==tid for c in guest.get('/catalogue').json()['categories'])
+    assert teacher.put(staffcats+'/'+str(tid),json={'name':'Archived teacher category','active':True}).status_code==403
+    assert teacher.put(staffcats+'/'+str(tid),json={'name':'Archived teacher category','active':False}).status_code==200
+    assert admin.put(staffcats+'/'+str(tid),json={'name':'Restored teacher category','active':True}).status_code==200
+    assert teacher.put(staffcats+'/999999',json={'name':'Missing'}).status_code==404
+
     assert admin.post(base+'/categories',json={'name':'Bad origin'},headers={'Origin':'https://bad.example'}).status_code==403
     with SessionLocal() as db:
         subject=db.scalar(select(Subject))
@@ -71,6 +96,9 @@ with TestClient(app) as admin, TestClient(app) as guest, TestClient(app) as stud
     assert public.status_code==200 and 'SECRET' not in public.text
     assert {e['id'] for e in public.json()['exams']}=={free,paid}
     assert next(e for e in public.json()['exams'] if e['id']==free)['category_id']==cid
+    assert teacher.put(staffcats+'/'+str(cid),json={'name':'Renamed Practice Series','description':'Updated by teacher'}).status_code==200
+    assert next(e for e in guest.get('/catalogue').json()['exams'] if e['id']==free)['category_id']==cid
+    assert any(p['id']==pid and p['category_id']==cid for p in guest.get('/catalogue').json()['papers'])
     payload={'title':'Free test series','description':'Original study plan','category_id':cid,'access_type':'free','exam_ids':[free],'published':False}
     assert admin.post(base+'/courses',json={**payload,'exam_ids':[free,free]}).status_code==422
     assert admin.post(base+'/courses',json={**payload,'published':True,'exam_ids':[draft]}).status_code==422

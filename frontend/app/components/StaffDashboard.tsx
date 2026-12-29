@@ -2,6 +2,7 @@
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import CatalogueAdmin from "./CatalogueAdmin";
+import ExamCategoriesAdmin from "./ExamCategoriesAdmin";
 import ExamSetsAdmin from "./ExamSetsAdmin";
 import type {Category,Course} from "./Catalogue";
 type ExamSetup = {categories:Category[];sets:Course[]};
@@ -196,13 +197,14 @@ function ExamDashboard({active}:{active:boolean}){
 }
 
 export default function StaffDashboard({role,users}:{role:"admin"|"teacher";users?:ReactNode}){
-  const [tab,setTab]=useState<"users"|"subjects"|"exams"|"catalogue"|"sets">(role==="admin"?"users":"exams");
+  const [tab,setTab]=useState<"users"|"subjects"|"exams"|"catalogue"|"sets"|"categories">(role==="admin"?"users":"exams");
   // Keep visited panels mounted so switching tabs doesn't discard unsaved editor state.
   const [visited,setVisited]=useState<string[]>([tab]);
-  function change(next:"users"|"subjects"|"exams"|"catalogue"|"sets"){setTab(next);setVisited(v=>v.includes(next)?v:[...v,next]);}
-  return <><nav className="staff-tabs" aria-label="Staff navigation">{role==="admin"&&<button className={tab==="users"?"active":""} onClick={()=>change("users")}>Users</button>}<button className={tab==="subjects"?"active":""} onClick={()=>change("subjects")}>Subjects</button><button className={tab==="exams"?"active":""} onClick={()=>change("exams")}>Exams</button><button className={tab==="sets"?"active":""} onClick={()=>change("sets")}>Exam sets</button>{role==="admin"&&<button className={tab==="catalogue"?"active":""} onClick={()=>change("catalogue")}>Catalogue</button>}</nav>
+  function change(next:"users"|"subjects"|"exams"|"catalogue"|"sets"|"categories"){setTab(next);setVisited(v=>v.includes(next)?v:[...v,next]);}
+  return <><nav className="staff-tabs" aria-label="Staff navigation">{role==="admin"&&<button className={tab==="users"?"active":""} onClick={()=>change("users")}>Users</button>}<button className={tab==="subjects"?"active":""} onClick={()=>change("subjects")}>Subjects</button><button className={tab==="exams"?"active":""} onClick={()=>change("exams")}>Exams</button><button className={tab==="categories"?"active":""} onClick={()=>change("categories")}>Exam categories</button><button className={tab==="sets"?"active":""} onClick={()=>change("sets")}>Exam sets</button>{role==="admin"&&<button className={tab==="catalogue"?"active":""} onClick={()=>change("catalogue")}>Catalogue</button>}</nav>
     {role==="admin"&&visited.includes("users")&&<div hidden={tab!=="users"}>{users}</div>}
     {role==="admin"&&visited.includes("catalogue")&&<div hidden={tab!=="catalogue"}><CatalogueAdmin active={tab==="catalogue"}/></div>}
+    {visited.includes("categories")&&<div hidden={tab!=="categories"}><ExamCategoriesAdmin active={tab==="categories"} role={role}/></div>}
     {visited.includes("sets")&&<div hidden={tab!=="sets"}><ExamSetsAdmin active={tab==="sets"}/></div>}
     {visited.includes("subjects")&&<div hidden={tab!=="subjects"}><SubjectDashboard/></div>}
     {visited.includes("exams")&&<div hidden={tab!=="exams"}><ExamDashboard active={tab==="exams"}/></div>}

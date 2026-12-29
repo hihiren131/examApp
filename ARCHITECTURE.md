@@ -122,3 +122,7 @@ The sample content versions are distinguished by their stable codes. When practi
 ### Shared exam set authoring
 
 Exam sets reuse the existing courses, course_exams, enrollments and exam_category_links tables; no schema migration. GET /staff/exam-setup provides categories and draft sets. The staff exam create API requires an active category and optionally a compatible draft set; the category link and ordered membership are committed with the exam. GET/POST /staff/exam-sets and PUT /staff/exam-sets/{id} allow both staff roles to manage set metadata and draft memberships using existing revision and origin checks. Category and access compatibility are enforced on exam and set edits; legacy admin catalogue routes remain supported. Publication requires all member exams to be published, and published membership remains immutable.
+
+### Shared exam category dashboard
+
+GET/POST /staff/exam-categories and PUT /staff/exam-categories/{id} expose shared category management to administrators and teachers, with origin checks on writes, database uniqueness and row locks on edits. Teachers may create active categories and edit names/descriptions without changing visibility; only administrators may archive/restore. Legacy admin category routes remain administrator-only. Existing exam, set and paper foreign keys remain unchanged; no schema migration. The dedicated staff tab uses the same-origin gateway.

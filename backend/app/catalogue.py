@@ -115,6 +115,7 @@ class CourseInput(Input):
 
 router = APIRouter(tags=["Catalogue"])
 admin_guard = [Depends(require_admin), Depends(verify_origin)]
+staff_guard = [Depends(require_staff), Depends(verify_origin)]
 
 def categories(db, public=True):
     stmt = select(ExamCategory).order_by(ExamCategory.name)
@@ -196,15 +197,26 @@ def save_category(db, data, row):
         raise HTTPException(409, "A category with this name already exists.")
     return {"id": row.id, "name": row.name, "description": row.description, "active": row.active}
 
+@router.get("/staff/exam-categories", dependencies=[Depends(require_staff)])
+def staff_categories(db: Session = Depends(get_db)):
+    return categories(db, False)
+
+
+@router.post("/staff/exam-categories", status_code=201, dependencies=staff_guard)
 @router.post("/admin/catalogue/categories", status_code=201, dependencies=admin_guard)
-def create_category(data: CategoryInput, db: Session = Depends(get_db)):
+def create_category(data: CategoryInput, user: User = Depends(require_staff), db: Session = Depends(get_db)):
+    if user.role == "teacher" and not data.active:
+        raise HTTPException(403, "Only administrators can archive categories.")
     return save_category(db, data, ExamCategory())
 
+@router.put("/staff/exam-categories/{category_id}", dependencies=staff_guard)
 @router.put("/admin/catalogue/categories/{category_id}", dependencies=admin_guard)
-def update_category(category_id: int, data: CategoryInput, db: Session = Depends(get_db)):
+def update_category(category_id: int, data: CategoryInput, user: User = Depends(require_staff), db: Session = Depends(get_db)):
     row = db.scalar(select(ExamCategory).where(ExamCategory.id == category_id).with_for_update())
     if row is None:
         raise HTTPException(404, "Category not found.")
+    if user.role == "teacher" and data.active != row.active:
+        raise HTTPException(403, "Only administrators can archive or restore categories.")
     return save_category(db, data, row)
 
 def save_paper(db, row, data):

@@ -1,0 +1,87 @@
+"use client";
+
+import {FormEvent, useEffect, useState} from "react";
+import {api} from "@/lib/api";
+import type {Category} from "./Catalogue";
+
+const blank = () => ({name:"", description:"", active:true});
+const errorText = (e:unknown) => e instanceof Error ? e.message : "Unable to complete this request.";
+
+export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"admin"|"teacher"}){
+  const [categories,setCategories]=useState<Category[]>([]);
+  const [editing,setEditing]=useState<Category|null>(null);
+  const [draft,setDraft]=useState(blank);
+  const [query,setQuery]=useState("");
+  const [status,setStatus]=useState("all");
+  const [loading,setLoading]=useState(true);
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState<{text:string;error:boolean}|null>(null);
+
+  async function load(){
+    setLoading(true);
+    try{setCategories(await api<Category[]>("/staff/exam-categories"));}
+    catch(e){setNotice({text:errorText(e),error:true});}
+    finally{setLoading(false);}
+  }
+  useEffect(()=>{if(active)void load();},[active]);
+
+  function edit(c:Category|null){
+    setEditing(c);
+    setDraft(c?{name:c.name,description:c.description,active:c.active}:blank());
+    setNotice(null);
+  }
+  async function save(e:FormEvent){
+    e.preventDefault();
+    if(busy)return;
+    const name=draft.name.trim();
+    if(!name){setNotice({text:"Enter an exam category name.",error:true});return;}
+    if(editing?.active&&!draft.active&&!window.confirm("Archive this category? Its offerings will be hidden from the public catalogue. Existing records will be retained."))return;
+    setBusy(true);setNotice(null);
+    try{
+      const saved=await api<Category>("/staff/exam-categories"+(editing?"/"+editing.id:""),{
+        method:editing?"PUT":"POST",body:JSON.stringify({...draft,name,description:draft.description.trim()})
+      });
+      setCategories(items=>[...items.filter(c=>c.id!==saved.id),saved].sort((a,b)=>a.name.localeCompare(b.name)));
+      edit(null);
+      setNotice({text:editing?"Exam category updated.":"Exam category created.",error:false});
+      await load();
+    }catch(e){setNotice({text:errorText(e),error:true});}
+    finally{setBusy(false);}
+  }
+
+  const search=query.trim().toLowerCase();
+  const shown=categories.filter(c=>(status==="all"||c.active===(status==="active"))&&(c.name+" "+c.description).toLowerCase().includes(search));
+
+  return <div>
+    <div className="staff-heading"><div><h1>Exam categories</h1><p className="sub">Manage the categories used by individual exams and exam sets.</p></div><button className="secondary" disabled={busy||loading} onClick={load}>Refresh</button></div>
+    <div className="staff-subject-layout">
+      <section className="section-card">
+        <h2>{editing?"Edit category":"Create category"}</h2>
+        <form onSubmit={save}>
+          <label htmlFor="category-name">Category name</label>
+          <input id="category-name" required maxLength={100} placeholder="e.g. Gujarat High Court" value={draft.name} disabled={busy} onChange={e=>setDraft({...draft,name:e.target.value})}/>
+          <label htmlFor="category-description">Description (optional)</label>
+          <textarea id="category-description" rows={4} maxLength={1000} value={draft.description} disabled={busy} onChange={e=>setDraft({...draft,description:e.target.value})}/>
+          {role==="admin"?<label className="catalogue-category-toggle"><input type="checkbox" checked={draft.active} disabled={busy} onChange={e=>setDraft({...draft,active:e.target.checked})}/>Visible in catalogue</label>:editing&&<p className="sub">Status: {editing.active?"Active":"Archived"}. Only administrators can change visibility.</p>}
+          <div className="staff-actions">
+            <button className="primary" disabled={busy}>{busy?"Saving…":editing?"Update category":"Create category"}</button>
+            {editing&&<button type="button" className="secondary" disabled={busy} onClick={()=>edit(null)}>Cancel</button>}
+          </div>
+        </form>
+        {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
+      </section>
+      <section className="section-card">
+        <div className="staff-heading"><h2>Category catalogue <span className="count">{categories.filter(c=>c.active).length} active</span></h2><button className="secondary" onClick={()=>edit(null)} disabled={busy}>+ New category</button></div>
+        <div className="staff-actions">
+          <input className="staff-search" aria-label="Search categories" placeholder="Search categories" value={query} onChange={e=>setQuery(e.target.value)}/>
+          <select className="staff-search" aria-label="Filter category status" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="archived">Archived</option></select>
+        </div>
+        {loading?<p role="status">Loading categories…</p>:<div className="table-scroll">
+          <table className="staff-table"><thead><tr><th>Category</th><th>Status</th><th>Action</th></tr></thead><tbody>
+          {shown.map(c=><tr key={c.id}><td><strong>{c.name}</strong>{c.description&&<small>{c.description}</small>}</td><td><span className={`exam-pill ${c.active?"submitted":"in_progress"}`}>{c.active?"Active":"Archived"}</span></td><td><button className="secondary" disabled={busy} onClick={()=>edit(c)} aria-label={"Edit "+c.name}>Edit</button></td></tr>)}
+          </tbody></table>{!shown.length&&<p className="sub">No matching categories.</p>}
+        </div>}
+      </section>
+    </div>
+  </div>;
+}
