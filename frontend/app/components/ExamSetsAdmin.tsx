@@ -78,7 +78,7 @@ export default function ExamSetsAdmin({active}:{active:boolean}){
   }
   return <div><div className="staff-heading"><div><h1>Exam sets</h1><p className="sub">Create free or paid sets, organize included exams and customize the catalogue card.</p></div><div className="staff-actions"><button className="primary" disabled={disabled} onClick={()=>edit(null)}>+ Create Exam Set</button><button className="secondary" disabled={disabled} onClick={load}>Refresh</button></div></div>
     {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
-    {!data?<p role="status">Loading exam sets…</p>:<div className="catalogue-admin-courses">
+    {!data?<p role="status">Loading exam sets…</p>:<div className="catalogue-admin-courses set-admin-list-first">
       {!editorOpen?<div className="set-admin-sidebar">
         <section className="section-card"><div className="staff-heading"><h2>All exam sets</h2></div>
           {!data.courses.length&&<p className="sub">No exam sets yet. Create your first set.</p>}
