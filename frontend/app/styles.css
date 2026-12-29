@@ -308,3 +308,12 @@ select:focus{outline:2px solid #4d67e84d}
 .set-editor-section input[type=file]{height:auto;padding:12px;max-width:100%}
 .set-editor-section>button{margin-bottom:15px;align-self:flex-start}
 @media(max-width:760px){.set-detail-intro{grid-template-columns:1fr}.set-card-content{padding:15px}.set-price strong{font-size:24px}}
+
+/* Administrator user management */
+.admin-user-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.admin-user-actions button{min-height:34px;padding:7px 12px}
+.admin-edit-form{border:1px solid #d7e1ec;border-radius:12px;padding:18px;margin-top:16px;background:var(--card-bg,#f8fafc)}
+.admin-edit-form h3{margin:0 0 8px}
+.admin-edit-form label{display:block;margin-top:10px}
+.admin-edit-form input,.admin-edit-form select{width:100%;max-width:460px}
+.admin-edit-form .admin-user-actions{margin-top:16px}
