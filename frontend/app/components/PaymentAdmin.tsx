@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {api} from "@/lib/api";
+import FinanceAdmin from "./FinanceAdmin";
 
 type ProviderConfig={code:string;name:string;configured:boolean};
 type Settings={is_payment_enabled:boolean;provider:string;providers:ProviderConfig[]};
@@ -77,5 +78,6 @@ export default function PaymentAdmin(){
       </tbody></table>
       {!orders.length&&<p className="sub">No payment orders yet.</p>}</div>
     </section>
+    <FinanceAdmin/>
   </section>;
 }
