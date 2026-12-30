@@ -52,6 +52,9 @@ with TestClient(app) as admin,TestClient(app) as student:
         headers={"Idempotency-Key":key}
         initial=student.post(endpoint,headers=headers)
         assert initial.status_code==200,initial.text
+        assert admin.get("/admin/payments/orders").status_code==200
+        assert student.get("/admin/payments/orders").status_code==403
+        assert student.post("/admin/payments/orders/"+initial.json()["payment_id"]+"/reconcile").status_code==403
         assert student.post(endpoint,headers=headers).json()==initial.json()
         assert student.post(endpoint,headers={"Idempotency-Key":"another_valid_key_001"}).status_code==409
         payment_id=initial.json()["payment_id"]
