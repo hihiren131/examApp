@@ -5,6 +5,7 @@ import { PublicCatalogue, StudentPortal, type CatalogueTarget } from "./componen
 import StaffDashboard from "./components/StaffDashboard";
 import SignupForm from "./components/SignupForm";
 import { Captcha, PasswordRecovery, SecurityAdmin, SecuritySettings } from "./components/AuthSecurity";
+import PaymentAdmin from "./components/PaymentAdmin";
 
 type Role = "admin" | "teacher" | "student";
 type User = { id: number; email: string; username: string | null; role: Role };
@@ -125,6 +126,7 @@ function AdminDashboard({ user }: { user: User }) {
       <p className="sub">Create and view admin, teacher and student accounts.</p>
     </div>
     <SecurityAdmin/>
+    <PaymentAdmin/>
     <section className="section-card admin-users-section">
       <div className="admin-users-toolbar">
         <div className="section-heading"><h2>Users</h2><span className="count">{users.length}</span></div>
