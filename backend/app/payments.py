@@ -360,37 +360,69 @@ def payment_enabled(db):
     return provider
 
 
+def checkout_response(order: PaymentOrder):
+    if not order.provider_order_id or order.status not in ("pending", "review"):
+        raise HTTPException(409, "Previous payment is being recovered. Check its status.")
+    provider = PROVIDERS[order.provider]
+    return {"payment_id":order.id, "provider":order.provider,
+            "amount_paise":order.amount_paise, "currency":order.currency,
+            "checkout":provider.resume(order)}
+
+
 @router.post("/student/payments/courses/{course_id}/checkout",dependencies=[Depends(verify_origin)])
-def checkout(course_id:int,student:User=Depends(require_student),db:Session=Depends(get_db)):
+def checkout(course_id:int,request:Request,student:User=Depends(require_student),db:Session=Depends(get_db)):
     provider=payment_enabled(db)
-    # Lock student to serialize duplicate purchase attempts.
+    raw_key=request.headers.get("idempotency-key")
+    if raw_key and not re.fullmatch(r"[A-Za-z0-9_-]{16,80}",raw_key):
+        raise HTTPException(422, "Invalid idempotency key.")
+    key=raw_key or str(uuid4())
+    # The student row lock serializes purchase decisions across app processes.
     db.execute(select(User.id).where(User.id==student.id).with_for_update()).scalar_one()
+    prior=db.scalar(select(PaymentOrder).where(
+        PaymentOrder.student_id==student.id,PaymentOrder.request_key==key).with_for_update())
+    if prior:
+        if prior.course_id!=course_id:
+            raise HTTPException(409,"Idempotency key belongs to a different exam set.")
+        if prior.status=="paid":
+            raise HTTPException(409,"This purchase has already been completed.")
+        return checkout_response(prior)
     course=db.scalar(select(Course).where(Course.id==course_id,Course.published.is_(True)))
     if not course or course.access_type!="paid":
         raise HTTPException(404,"Paid exam set not found.")
     if db.get(Enrollment,(course_id,student.id)):
         raise HTTPException(409,"Already enrolled in this exam set.")
     pending=db.scalar(select(PaymentOrder).where(
-        PaymentOrder.course_id==course_id, PaymentOrder.student_id==student.id,
-        PaymentOrder.status.in_(("initiated","pending"))).order_by(PaymentOrder.created_at.desc()).limit(1))
+        PaymentOrder.course_id==course_id,PaymentOrder.student_id==student.id,
+        PaymentOrder.status.in_(("initiated","pending","review"))).limit(1))
     if pending:
-        raise HTTPException(409,"A payment is already pending. Check its status before attempting another payment.")
+        raise HTTPException(409,"An earlier payment needs verification. Check its status before retrying.")
     promo=db.get(CoursePresentation,course_id)
     amount=(promo.sale_price_paise or promo.price_paise) if promo else None
     if not amount or amount<100:
         raise HTTPException(409,"Exam set does not have a valid checkout price (minimum ₹1).")
     order=PaymentOrder(id=str(uuid4()),student_id=student.id,course_id=course_id,provider=provider.code,
-                       amount_paise=amount,currency="INR",status="initiated")
+                       provider_order_id=None,request_key=key,
+                       amount_paise=amount,currency="INR",status="initiated",
+                       next_check_at=utcnow()+timedelta(seconds=20))
+    # Cashfree has a merchant-defined provider order ID that can be
+    # looked up after a lost HTTP response. Razorpay is recovered by receipt.
+    if provider.code=="cashfree":
+        order.provider_order_id=order.id
     db.add(order)
     db.commit()
     try:
         provider_id,checkout_data=provider.create_order(order,student)
-    except HTTPException:
-        # The order record remains for audit/reconciliation.
-        raise
+    except Exception:
+        # An HTTP timeout is ambiguous, not a failed payment. Never
+        # blindly re-POST the order with a different provider identifier.
+        log.warning("payment_order_create_uncertain order_id=%s provider=%s",order.id,order.provider)
+        raise HTTPException(502,"Payment order status is uncertain. Check its status before retrying.") from None
     order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order.id).with_for_update())
+    if order.status not in ("initiated","review"):
+        raise HTTPException(409,"Payment state changed. Check the order.")
     order.provider_order_id=provider_id
-    order.status="pending"
+    transition(db,order,"pending","provider_created")
+    order.next_check_at=utcnow()+timedelta(seconds=30)
     db.commit()
     return {"payment_id":order.id,"provider":provider.code,"amount_paise":order.amount_paise,
             "currency":"INR","checkout":checkout_data}
@@ -398,13 +430,19 @@ def checkout(course_id:int,student:User=Depends(require_student),db:Session=Depe
 
 def grant_if_paid(db,order,provider,payload=None):
     if order.status=="paid":return True
+    if order.status not in ("pending","review") or not order.provider_order_id:
+        return False
     success,payment_id=provider.verify(order,payload)
     if not success:return False
-    # Apply a single entitlement, atomically with the verified payment transition.
+    if not payment_id or len(str(payment_id))>128:
+        raise HTTPException(502,"Payment provider returned an invalid reference.")
+    # The provider is the source of truth. In one DB transaction create
+    # the entitlement, transition and durable transition audit.
     if not db.get(Enrollment,(order.course_id,order.student_id)):
         db.add(Enrollment(course_id=order.course_id,student_id=order.student_id))
-    order.provider_payment_id=payment_id
-    order.status="paid"
+    order.provider_payment_id=str(payment_id)
+    transition(db,order,"paid","provider_verified")
+    order.next_check_at=None
     db.commit()
     return True
 
