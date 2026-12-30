@@ -28,7 +28,8 @@ import time
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 from app.main import app,SessionLocal
-from app.catalogue import Course,CoursePresentation,ExamCategory,Enrollment
+from app.catalogue import Course,CoursePresentation,CourseExam,ExamCategory,Enrollment
+from app.exams import Exam
 from app.payments import PROVIDERS,PaymentOrder,PaymentSettings
 from sqlalchemy import select
 
@@ -53,9 +54,15 @@ with TestClient(app) as admin,TestClient(app) as student,TestClient(app) as teac
         course_id=course.id
         db.add(CoursePresentation(course_id=course_id,price_paise=25000,sale_price_paise=19900,
                                   tags=[],highlights=[]))
+        exam=Exam(code="premium-fixture-01",title="Premium test",description="",
+                  duration_minutes=30,exam_type_code="paid",published=True,revision=1)
+        db.add(exam);db.flush()
+        eid=exam.id
+        db.add(CourseExam(course_id=course_id,exam_id=eid,position=1))
         db.commit()
     path=f"/student/payments/courses/{course_id}/checkout"
     assert student.post(path).status_code==403
+    assert student.post(f"/student/exams/{eid}/start",json={"agreed":True}).status_code==403
 
     with patch.object(PROVIDERS["razorpay"],"ready",return_value=True),patch.object(
             PROVIDERS["razorpay"],"create_order",return_value=(
@@ -81,6 +88,9 @@ with TestClient(app) as admin,TestClient(app) as student,TestClient(app) as teac
             assert response.json()["status"]=="paid"
             assert student.post(f"/student/payments/{oid}/confirm",json={}).json()["status"]=="paid"
         assert student.get("/student/catalogue").json()["enrolled_ids"]==[course_id]
+        premium=next(e for e in student.get("/student/exams").json() if e["id"]==eid)
+        assert premium["access_granted"] is True
+        assert student.post(f"/student/exams/{eid}/start",json={"agreed":True}).status_code==409
         assert student.post(path).status_code==409
         assert student.get(f"/student/payments/courses/{course_id}/latest").json()["payment_id"] is None
         assert admin.put("/admin/payments/settings",json={"is_payment_enabled":False,"provider":"cashfree"}).status_code==200
