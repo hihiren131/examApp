@@ -14,7 +14,9 @@ class FinanceControlsTests(unittest.TestCase):
                      JWT_SECRET="finance-test-only-"+("x"*48),
                      ADMIN_EMAIL="owner@example.com",ADMIN_PASSWORD="admin-test-password",
                      COOKIE_SECURE="false",SEED_DEMO_EXAM="false",SEED_DEMO_USERS="false",
-                     FRONTEND_ORIGIN="http://localhost:3000")
+                     FRONTEND_ORIGIN="http://localhost:3000",
+                     RAZORPAY_KEY_ID="rzp_test_fixture",RAZORPAY_KEY_SECRET="fake_test_secret",
+                     RAZORPAY_WEBHOOK_SECRET="fake_webhook_secret")
             source=r"""
 from unittest.mock import patch
 from sqlalchemy import select,func
