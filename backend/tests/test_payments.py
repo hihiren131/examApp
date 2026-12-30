@@ -69,6 +69,9 @@ with TestClient(app) as admin,TestClient(app) as student,TestClient(app) as teac
         assert order["amount_paise"]==19900 and order["checkout"]["checkout"]=="razorpay"
         oid=order["payment_id"]
         assert student.get(f"/student/payments/{oid}").json()["status"]=="pending"
+        assert student.get(f"/student/payments/courses/{course_id}/latest").json()=={"payment_id":oid,"status":"pending"}
+        assert student.post(path).status_code==409
+        assert teacher.get(f"/student/payments/courses/{course_id}/latest").status_code==403
         assert admin.get(f"/student/payments/{oid}").status_code==403
         with patch.object(PROVIDERS["razorpay"],"verify",return_value=(False,None)):
             assert student.post(f"/student/payments/{oid}/confirm",json={}).json()["status"]=="pending"
@@ -79,6 +82,7 @@ with TestClient(app) as admin,TestClient(app) as student,TestClient(app) as teac
             assert student.post(f"/student/payments/{oid}/confirm",json={}).json()["status"]=="paid"
         assert student.get("/student/catalogue").json()["enrolled_ids"]==[course_id]
         assert student.post(path).status_code==409
+        assert student.get(f"/student/payments/courses/{course_id}/latest").json()["payment_id"] is None
         assert admin.put("/admin/payments/settings",json={"is_payment_enabled":False,"provider":"cashfree"}).status_code==200
         assert student.get("/payments/settings").json()["is_payment_enabled"] is False
         assert student.get("/student/catalogue").json()["enrolled_ids"]==[course_id]
