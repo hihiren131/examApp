@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import StudentExams from "./StudentExams";
+import StudentPaymentHistory from "./StudentPaymentHistory";
 import PaymentCheckout from "./PaymentCheckout";
 import {SetCard,SetCover,SetPrice} from "./ExamSetCard";
 
@@ -110,7 +111,7 @@ export function PublicCatalogue({onLogin,onSignup}:{onLogin:(target?:CatalogueTa
 
 export function StudentPortal({name,target}:{name:string;target?:CatalogueTarget|null}){
   const {data,error,load,paymentEnabled}=useCatalogue(true);
-  const [tab,setTab]=useState<"browse"|"courses"|"exams">(target?.examId?"exams":"browse");
+  const [tab,setTab]=useState<"browse"|"courses"|"exams"|"payments">(target?.examId?"exams":"browse");
   const [courseId,setCourseId]=useState<number|null>(target?.courseId??null);
   const [examId,setExamId]=useState<number|null>(target?.examId??null);
   const [busy,setBusy]=useState(false);
@@ -120,8 +121,8 @@ export function StudentPortal({name,target}:{name:string;target?:CatalogueTarget
   function openExam(id:number){setExamId(id);setTab("exams");}
   async function enroll(){if(!course||busy)return;setBusy(true);setNotice("");try{await api("/student/catalogue/courses/"+course.id+"/enroll",{method:"POST"});await load();}catch(e){setNotice(errorText(e));}finally{setBusy(false);}}
   return <div className="student-catalogue">
-    <nav className="catalogue-student-nav" aria-label="Student navigation">{[["browse","Browse"],["courses","My exam sets"],["exams","My exams"]].map(([id,label])=><button key={id} aria-current={tab===id?"page":undefined} className={tab===id?"active":""} onClick={()=>change(id as typeof tab)}>{label}</button>)}</nav>
-    {tab==="exams"?<><div className="catalogue-exam-filter">{examId!==null&&<button className="catalogue-text" onClick={()=>setExamId(null)}>← Show all exams</button>}</div><StudentExams key={examId??"all"} filterExamId={examId}/></>:error?<p className="message" role="alert">{error} <button className="catalogue-text" onClick={load}>Retry</button></p>:!data?<p role="status">Loading your workspace…</p>:course?<CourseDetail course={course} data={data} onBack={()=>{setCourseId(null);setNotice("");}} onExam={openExam} onEnroll={enroll} busy={busy} student error={notice} paymentEnabled={paymentEnabled} onPaymentSuccess={load}/>:<>
+    <nav className="catalogue-student-nav" aria-label="Student navigation">{[["browse","Browse"],["courses","My exam sets"],["exams","My exams"],["payments","My payments"]].map(([id,label])=><button key={id} aria-current={tab===id?"page":undefined} className={tab===id?"active":""} onClick={()=>change(id as typeof tab)}>{label}</button>)}</nav>
+    {tab==="payments"?<StudentPaymentHistory/>:tab==="exams"?<><div className="catalogue-exam-filter">{examId!==null&&<button className="catalogue-text" onClick={()=>setExamId(null)}>← Show all exams</button>}</div><StudentExams key={examId??"all"} filterExamId={examId}/></>:error?<p className="message" role="alert">{error} <button className="catalogue-text" onClick={load}>Retry</button></p>:!data?<p role="status">Loading your workspace…</p>:course?<CourseDetail course={course} data={data} onBack={()=>{setCourseId(null);setNotice("");}} onExam={openExam} onEnroll={enroll} busy={busy} student error={notice} paymentEnabled={paymentEnabled} onPaymentSuccess={load}/>:<>
       <section className="student-welcome"><div><h1>Welcome, {name}</h1><p>Pick up your preparation or discover a new test.</p></div><div className="student-metrics"><div><strong>{data.enrolled_ids?.length??0}</strong><span>Courses enrolled</span></div><div><strong>{data.completed_exam_ids?.length??0}</strong><span>Exams completed</span></div><div><strong>{data.in_progress_exam_ids?.length??0}</strong><span>In progress</span></div></div></section>
       {tab==="browse"?<Browse data={data} onExam={openExam} onCourse={setCourseId}/>:<section><h2>My exam sets</h2>{data.courses.filter(c=>data.enrolled_ids?.includes(c.id)).length?<div className="catalogue-grid set-grid">{data.courses.filter(c=>data.enrolled_ids?.includes(c.id)).map(c=><CourseTile key={c.id} course={c} data={data} onOpen={setCourseId.bind(null,c.id)}/>)}</div>:<div className="catalogue-empty"><h3>No enrolled courses yet</h3><p>Explore free exam sets to get started.</p><button className="catalogue-solid" onClick={()=>change("browse")}>Browse exam sets</button></div>}</section>}
     </>}
