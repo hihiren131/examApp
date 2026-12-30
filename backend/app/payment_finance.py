@@ -198,7 +198,7 @@ def refund_provider_state(order:PaymentOrder,refund:PaymentRefund):
     if isinstance(adapter,Razorpay):
         if not refund.provider_refund_id:
             return None
-        result=request_json("https://api.razorpay.com/v1/refunds/"+refund.provider_refund_id,
+        result=request_json("https://api.razorpay.com/v1/refunds/"+__import__("urllib.parse",fromlist=["quote"]).quote(refund.provider_refund_id,safe=""),
                             headers=adapter.auth())
         if (result.get("id")!=refund.provider_refund_id or
             result.get("payment_id")!=order.provider_payment_id or
@@ -253,6 +253,9 @@ def record_external_refund(order_id:str,data:RefundRecord,admin:User=Depends(req
     existing=db.scalar(select(PaymentRefund).where(PaymentRefund.payment_order_id==order.id,
                     PaymentRefund.merchant_refund_key==data.reference))
     if existing:
+        if (existing.amount_paise!=data.amount_paise or
+            existing.provider_refund_id!=data.provider_refund_id):
+            raise HTTPException(409,"Refund reference conflicts with a different amount or provider refund.")
         return {"id":existing.id,"status":existing.status}
     already=sum(x for x, in db.execute(select(PaymentRefund.amount_paise).where(
         PaymentRefund.payment_order_id==order.id,
@@ -400,6 +403,11 @@ def register_settlement_report(data:SettlementReport,admin:User=Depends(require_
         SettlementEntry.external_reference==data.external_reference,
         SettlementEntry.entry_type==data.entry_type))
     if existing:
+        if (existing.gross_paise!=data.gross_paise or
+            existing.net_paise!=data.net_paise or existing.fee_paise!=data.fee_paise or
+            existing.tax_paise!=data.tax_paise or
+            existing.payment_order_id!=data.payment_order_id):
+            raise HTTPException(409,"Settlement reference conflicts with different amounts or order.")
         return {"id":existing.id,"status":existing.review_status}
     entry=SettlementEntry(id=str(uuid4()),provider=data.provider,
         external_reference=data.external_reference,entry_type=data.entry_type,
