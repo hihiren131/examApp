@@ -557,3 +557,21 @@ Admin/teacher catalogues open into their respective **lists**. Select **Create C
 - Purchase records are retained if the payment flag is disabled. Never set secrets in GitHub or share them in chat.
 - If provider verification is delayed after checkout, the student can use **Check payment status**. Do not pay twice for an unsettled order. For any charge that appears in the provider dashboard but not in examApp, reconcile before attempting another payment.
 - Live money movement has **not** been verified by the automated mock-provider tests. Perform sandbox and limited live end-to-end tests before production use.
+
+
+### Phase 1 — Payment reliability (implemented, not yet merchant-certified)
+
+The checkout reliability layer now includes:
+- **Checkout idempotency:** the student web client reuses a session-scoped `Idempotency-Key`. PostgreSQL enforces uniqueness per student, and repeated successful requests return the same provider checkout order rather than posting a second charge.
+- **Safe provider creation:** Cashfree uses the same durable merchant order ID and `x-idempotency-key`; Razorpay uses the durable merchant receipt. A lost create response leaves the transaction unresolved for provider lookup; no blind create retry.
+- **State machine:** `initiated → pending → paid` with `review`, `failed` and `expired` as controlled states. Invalid transitions raise errors. State transitions are recorded in `payment_transitions`.
+- **Signed webhook inbox:** validate signatures first, then insert one unique event in `payment_webhook_events` before HTTP 200. Razorpay uses `x-razorpay-event-id`; Cashfree uses the digest of the authenticated raw payload. Duplicate deliveries are harmless; out-of-order notifications cannot downgrade a paid order.
+- **Automatic reconciliation:** a FastAPI background worker checks both due webhooks and old pending/uncertain orders every 30 seconds by default. PostgreSQL `FOR UPDATE SKIP LOCKED` prevents concurrent workers claiming the same record. Errors are rescheduled with bounded exponential backoff and jitter.
+- **Confirmed fulfillment:** the provider is queried for captured/paid status, matching order, currency and snapshotted amount. Only then do one DB transaction create the enrollment and mark the payment paid.
+- **Hanging payments:** unresolved creation is looked up with the original merchant order/receipt. Verified Cashfree terminal expiry can close the order. Unknown states instead become `review` and block new charges until a provider lookup or operator investigation resolves them. Never treat age alone as proof of failure.
+- **Admin recovery:** Admin → Payment settings → Payment recovery lists recent orders and supports **Recheck provider** for unsettled transactions. This only reads the provider; it cannot force mark a payment paid or create another charge.
+- **Tests:** mocked provider/order APIs, HMAC webhook signatures, duplicate callbacks, checkout key reuse, uncertain creation recovery, entitlement uniqueness and migration checks.
+
+**Safety:** `is_payment_enabled` remains OFF by default. Merchant sandbox integration and operational checks are mandatory before enabling real payment collection. Review orders may require manual provider-dashboard investigation; the system intentionally does not automatically mark an ambiguous Razorpay payment as failed or permit a second charge. Refunds/disputes, financial ledger, live settlement matching and commercial compliance are separate later phases.
+
+`PAYMENT_RECONCILIATION_SECONDS` optionally sets the worker interval (10–600 seconds, default 30). Multiple app instances are supported through database claims; schedule only one service with adequate database connection capacity.
