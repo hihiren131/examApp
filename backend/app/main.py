@@ -451,6 +451,7 @@ def delete_user(user_id: int, admin: User = Depends(require_admin),
                 db: Session = Depends(get_db)):
     from .exams import Exam, ExamAttempt
     from .catalogue import Enrollment
+    from .payments import PaymentOrder
     administrators = list(db.scalars(
         select(User).where(User.role == Role.ADMIN.value).order_by(User.id).with_for_update()))
     account = db.scalar(select(User).where(User.id == user_id).with_for_update())
@@ -463,7 +464,8 @@ def delete_user(user_id: int, admin: User = Depends(require_admin),
     # Do not cascade deletion into exam attempts, authored exams or course enrolments.
     if (db.scalar(select(Exam.id).where(Exam.created_by_id == user_id).limit(1)) is not None
         or db.scalar(select(ExamAttempt.id).where(ExamAttempt.student_id == user_id).limit(1)) is not None
-        or db.scalar(select(Enrollment.student_id).where(Enrollment.student_id == user_id).limit(1)) is not None):
+        or db.scalar(select(Enrollment.student_id).where(Enrollment.student_id == user_id).limit(1)) is not None
+        or db.scalar(select(PaymentOrder.id).where(PaymentOrder.student_id == user_id).limit(1)) is not None):
         raise HTTPException(409, "This account has exam or enrollment history and cannot be deleted.")
     db.delete(account)
     try:
@@ -473,9 +475,10 @@ def delete_user(user_id: int, admin: User = Depends(require_admin),
         raise HTTPException(409, "This account has related records and cannot be deleted.")
 
 
-from . import exams, authoring, security, catalogue
+from . import exams, authoring, security, catalogue, payments
 app.include_router(security.router)
 app.include_router(exams.router)
 app.include_router(authoring.router)
 
 app.include_router(catalogue.router)
+app.include_router(payments.router)
