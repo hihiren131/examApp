@@ -575,3 +575,21 @@ The checkout reliability layer now includes:
 **Safety:** `is_payment_enabled` remains OFF by default. Merchant sandbox integration and operational checks are mandatory before enabling real payment collection. Review orders may require manual provider-dashboard investigation; the system intentionally does not automatically mark an ambiguous Razorpay payment as failed or permit a second charge. Refunds/disputes, financial ledger, live settlement matching and commercial compliance are separate later phases.
 
 `PAYMENT_RECONCILIATION_SECONDS` optionally sets the worker interval (10–600 seconds, default 30). Multiple app instances are supported through database claims; schedule only one service with adequate database connection capacity.
+
+
+### Phase 2 — Financial operations and customer support
+
+Phase 2 introduces an operator-facing **Financial operations** section beneath Admin → Payment settings.
+
+- **Accounting:** each provider-verified captured payment posts an equal INR-paise debit to `gateway_clearing` and credit to `exam_sales`. Each provider-confirmed refund posts an equal debit to `sales_refunds` and credit to `gateway_clearing`. A unique journal source prevents repeated postings after retried callbacks. The journal, payment state, enrollment, audit record and outbox entry participate in the same database transaction.
+- **Refund registration:** initiate the refund yourself in the merchant provider dashboard. Enter the resulting provider-issued refund reference, amount and reason under Admin → Financial operations → Refunds; the app checks Razorpay or Cashfree's API before marking the refund `succeeded`. **The app does not initiate refunds or reverse customer access automatically.** Partial refunds are allowed up to the verified captured amount, and duplicate references are rejected or returned idempotently.
+- **Disputes:** record a provider-dashboard dispute, amount and evidence note. Such records remain `reported_unverified` and do not automatically change financial postings or student access. Independently verify chargeback decisions with the provider.
+- **Settlements:** record provider/bank report entries with gross, fee, tax, net and settlement references. The application validates arithmetic and optional order identity, and deliberately labels every operator-imported entry `unverified`. This is **not** automated bank reconciliation and must not be interpreted as proof that a deposit occurred.
+- **Support:** students with an unresolved payment can submit **Report a payment issue** without creating another charge. Admin can list cases and mark them investigating or resolved. The original payment remains linked to the case.
+- **Alerts:** a periodic worker raises deduplicated persistent alerts for unresolved purchases and repeated webhook-processing problems, and the system raises new-case/dispute alerts. Admin can acknowledge them. These are **in-app alerts**, not real-time push/email notifications.
+- **Audit and transactional outbox:** payment capture, refund registration/verification, settlement evidence, dispute reports, support and alert actions generate database audit records. Payment capture/refund emits durable `payment_outbox` events in the same transaction; the event queue currently has an Admin inspection view, **not an external delivery subscriber**.
+- **Restrictions:** all finance endpoints enforce Admin identity, origin checks for mutations and server-side ownership checks. Provider credentials remain backend environment variables. Account deletion remains blocked where related payment records exist.
+
+New tables are installed with additive Alembic revision `0012_finance_controls`. No merchant keys, transactions, or prior payment data are overwritten.
+
+**Still needed before real-money activation:** successful provider sandbox integration and failure/restart tests; verified bank reconciliation ingestion, real settlement fee/chargeback posting policies, refund dispute workflow signoff, external alert delivery/monitoring and commercial/accounting compliance. Keep `is_payment_enabled=false` until those are verified.
