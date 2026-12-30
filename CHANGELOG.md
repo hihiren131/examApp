@@ -16,6 +16,9 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Implemented payment reliability Phase 1: idempotent checkout, safe ambiguous-create recovery, enforced payment-state transitions, signed webhook inbox and deduplication, automated background reconciliation with PostgreSQL row claims and bounded backoff/jitter, and atomic paid entitlement.
+- Added Admin payment recovery queue and safe manual verification, migration `0011_payment_reliability`, and duplicate/out-of-order/timeout regression tests. Payments remain OFF by default.
+
 - Added opt-in `is_payment_enabled` Admin setting and provider-neutral payment selection (Razorpay/Cashfree), default OFF.
 - Added signed webhook and provider-side payment verification, auditable purchase orders, student checkout for priced paid sets and entitlement-based premium exam unlocking.
 - Added PostgreSQL migration, schema snapshot and mock-provider API/HMAC tests. No live merchant keys or real transactions are embedded.
