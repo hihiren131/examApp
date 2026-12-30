@@ -1,0 +1,345 @@
+"""Payment financial controls.
+
+All accounting amounts use integer INR paise, no browser-supplied prices.
+Never treat settlement imports or an operator note as provider verification.
+"""
+import hashlib
+import hmac
+import json
+import logging
+import os
+from datetime import timedelta
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func, select, and_
+from sqlalchemy.orm import Mapped, Session, mapped_column
+
+from .main import Base, User, get_db, require_admin, verify_origin
+from .payments import PaymentOrder, PaymentTransition, PaymentWebhookEvent, PROVIDERS, utcnow, aware, request_json
+from .catalogue import Enrollment
+
+log = logging.getLogger(__name__)
+router = APIRouter(tags=["Payment finance"])
+
+
+class FinanceJournal(Base):
+    __tablename__ = "finance_journals"
+    __table_args__ = (UniqueConstraint("source_type","source_id"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    source_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    payment_order_id: Mapped[str] = mapped_column(ForeignKey("payment_orders.id"), index=True)
+    description: Mapped[str] = mapped_column(String(160))
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FinancePosting(Base):
+    __tablename__ = "finance_postings"
+    __table_args__ = (CheckConstraint("amount_paise > 0"),
+                       CheckConstraint("side IN ('debit', 'credit')"))
+    id: Mapped[int] = mapped_column(Integer,primary_key=True)
+    journal_id: Mapped[str] = mapped_column(ForeignKey("finance_journals.id"), index=True)
+    account: Mapped[str] = mapped_column(String(48))
+    side: Mapped[str] = mapped_column(String(8))
+    amount_paise: Mapped[int] = mapped_column(Integer)
+
+
+class PaymentRefund(Base):
+    __tablename__ = "payment_refunds"
+    __table_args__ = (UniqueConstraint("provider","provider_refund_id"),
+                       UniqueConstraint("payment_order_id","merchant_refund_key"),
+                       CheckConstraint("amount_paise > 0"),
+                       CheckConstraint("status IN ('requested','pending','succeeded','failed','review')"))
+    id: Mapped[str] = mapped_column(String(36),primary_key=True)
+    payment_order_id: Mapped[str] = mapped_column(ForeignKey("payment_orders.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    provider_refund_id: Mapped[str | None] = mapped_column(String(128),nullable=True)
+    merchant_refund_key: Mapped[str] = mapped_column(String(80))
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), server_default="requested")
+    reason: Mapped[str] = mapped_column(String(300))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    checked_at: Mapped[object | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaymentDispute(Base):
+    __tablename__ = "payment_disputes"
+    __table_args__ = (UniqueConstraint("provider","provider_dispute_id"),)
+    id: Mapped[str] = mapped_column(String(36),primary_key=True)
+    payment_order_id: Mapped[str] = mapped_column(ForeignKey("payment_orders.id"),index=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    provider_dispute_id: Mapped[str] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(30))
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    evidence_note: Mapped[str] = mapped_column(String(400), default="")
+    updated_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SettlementEntry(Base):
+    __tablename__ = "settlement_entries"
+    __table_args__ = (UniqueConstraint("provider","external_reference","entry_type"),)
+    id: Mapped[str] = mapped_column(String(36),primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    external_reference: Mapped[str] = mapped_column(String(128))
+    entry_type: Mapped[str] = mapped_column(String(20))
+    payment_order_id: Mapped[str | None] = mapped_column(ForeignKey("payment_orders.id"), nullable=True)
+    gross_paise: Mapped[int] = mapped_column(Integer)
+    fee_paise: Mapped[int] = mapped_column(Integer)
+    tax_paise: Mapped[int] = mapped_column(Integer)
+    net_paise: Mapped[int] = mapped_column(Integer)
+    settlement_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    review_status: Mapped[str] = mapped_column(String(16), server_default="unmatched")
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaymentAudit(Base):
+    __tablename__ = "payment_audit"
+    id: Mapped[int] = mapped_column(Integer,primary_key=True)
+    payment_order_id: Mapped[str | None] = mapped_column(ForeignKey("payment_orders.id"),nullable=True,index=True)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"),nullable=True)
+    action: Mapped[str] = mapped_column(String(64))
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaymentOutbox(Base):
+    __tablename__ = "payment_outbox"
+    __table_args__ = (UniqueConstraint("event_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    event_key: Mapped[str] = mapped_column(String(140))
+    topic: Mapped[str] = mapped_column(String(50))
+    payload: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaymentAlert(Base):
+    __tablename__ = "payment_alerts"
+    __table_args__ = (UniqueConstraint("alert_key"),)
+    id: Mapped[str] = mapped_column(String(36),primary_key=True)
+    alert_key: Mapped[str] = mapped_column(String(140))
+    severity: Mapped[str] = mapped_column(String(12))
+    message: Mapped[str] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(16), server_default="open")
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True),server_default=func.now())
+    resolved_at: Mapped[object | None] = mapped_column(DateTime(timezone=True),nullable=True)
+
+
+class PaymentSupportCase(Base):
+    __tablename__ = "payment_support_cases"
+    id: Mapped[str] = mapped_column(String(36),primary_key=True)
+    payment_order_id: Mapped[str] = mapped_column(ForeignKey("payment_orders.id"), index=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    description: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(16), server_default="open")
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True),server_default=func.now())
+
+
+def audit(db:Session,action:str,order_id:str|None=None,actor_id:int|None=None,details:dict|None=None):
+    db.add(PaymentAudit(payment_order_id=order_id,actor_id=actor_id,
+                        action=action,details=details or {}))
+
+
+def balance_journal(db:Session,order:PaymentOrder,kind:str,reference:str,
+                    description:str,entries:list[tuple[str,str,int]]):
+    if db.scalar(select(FinanceJournal.id).where(FinanceJournal.source_type==kind,
+                                                  FinanceJournal.source_id==reference)):
+        return
+    debit=sum(amount for _,side,amount in entries if side=="debit")
+    credit=sum(amount for _,side,amount in entries if side=="credit")
+    if debit != credit or debit<=0 or any(a<=0 for _,_,a in entries):
+        raise ValueError("Unbalanced financial journal.")
+    journal=FinanceJournal(id=str(uuid4()),source_type=kind,source_id=reference,
+                           payment_order_id=order.id,description=description)
+    db.add(journal)
+    for account,side,amount in entries:
+        db.add(FinancePosting(journal_id=journal.id,account=account,side=side,amount_paise=amount))
+
+
+def record_capture(db:Session,order:PaymentOrder):
+    balance_journal(db,order,"capture",order.id,"Customer payment captured",[
+        ("gateway_clearing","debit",order.amount_paise),
+        ("exam_sales","credit",order.amount_paise)
+    ])
+    audit(db,"payment_captured",order.id,details={"provider":order.provider})
+    emit(db,"payment.paid",order.id,{"order_id":order.id,"course_id":order.course_id})
+
+
+def record_refund(db:Session,order:PaymentOrder,refund:PaymentRefund):
+    balance_journal(db,order,"refund",refund.id,"Provider refund confirmed",[
+        ("sales_refunds","debit",refund.amount_paise),
+        ("gateway_clearing","credit",refund.amount_paise)
+    ])
+    audit(db,"refund_confirmed",order.id,details={"refund_id":refund.id})
+    emit(db,"payment.refunded",refund.id,{"order_id":order.id,"refund_id":refund.id})
+
+
+def emit(db:Session,topic:str,reference:str,payload:dict):
+    key=topic+":"+reference
+    if not db.scalar(select(PaymentOutbox.id).where(PaymentOutbox.event_key==key)):
+        db.add(PaymentOutbox(id=str(uuid4()),event_key=key,topic=topic,payload=payload))
+
+
+def alert(db:Session,key:str,message:str,severity="warning"):
+    if not db.scalar(select(PaymentAlert.id).where(PaymentAlert.alert_key==key)):
+        db.add(PaymentAlert(id=str(uuid4()),alert_key=key,severity=severity,message=message))
+
+
+def refund_provider_state(order:PaymentOrder,refund:PaymentRefund):
+    """Read-only authoritative refund status; never invent a completed refund."""
+    from .payments import Razorpay,Cashfree
+    adapter=PROVIDERS[order.provider]
+    if isinstance(adapter,Razorpay):
+        if not refund.provider_refund_id:
+            return None
+        result=request_json("https://api.razorpay.com/v1/refunds/"+refund.provider_refund_id,
+                            headers=adapter.auth())
+        if (result.get("id")!=refund.provider_refund_id or
+            result.get("payment_id")!=order.provider_payment_id or
+            result.get("amount")!=refund.amount_paise):
+            raise HTTPException(502,"Provider refund details mismatch.")
+        state=result.get("status")
+        return "succeeded" if state=="processed" else "failed" if state=="failed" else "pending"
+    if isinstance(adapter,Cashfree):
+        result=request_json(adapter.base()+"/orders/"+order.provider_order_id+
+                            "/refunds/"+refund.merchant_refund_key,headers=adapter.headers())
+        if (result.get("refund_id")!=refund.merchant_refund_key or
+            int(round(float(result.get("refund_amount",-1))*100))!=refund.amount_paise):
+            raise HTTPException(502,"Provider refund details mismatch.")
+        state=result.get("refund_status")
+        return "succeeded" if state=="SUCCESS" else "failed" if state in ("REJECTED","CANCELLED") else "pending"
+    raise HTTPException(503,"Refund status adapter unavailable.")
+
+
+def verify_refund(db:Session,refund:PaymentRefund):
+    if refund.status in ("succeeded","failed"):
+        return refund.status
+    order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==refund.payment_order_id).with_for_update())
+    if not order or order.status!="paid":
+        return refund.status
+    state=refund_provider_state(order,refund)
+    if state and state!=refund.status:
+        old=refund.status
+        refund.status=state
+        refund.checked_at=utcnow()
+        audit(db,"refund_status_change",order.id,details={"from":old,"to":state,"refund_id":refund.id})
+        if state=="succeeded":
+            record_refund(db,order,refund)
+        db.commit()
+    return refund.status
+
+
+class RefundRecord(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    amount_paise:int=Field(gt=0)
+    provider_refund_id:str|None=Field(default=None,max_length=128)
+    reference:str=Field(min_length=8,max_length=80,pattern=r"^[A-Za-z0-9_-]+$")
+    reason:str=Field(min_length=8,max_length=300)
+
+
+@router.post("/admin/payments/orders/{order_id}/refunds",dependencies=[Depends(verify_origin)])
+def record_external_refund(order_id:str,data:RefundRecord,admin:User=Depends(require_admin),
+                           db:Session=Depends(get_db)):
+    """Register an operator-initiated dashboard refund; never initiate a second money movement."""
+    order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id).with_for_update())
+    if not order or order.status!="paid":
+        raise HTTPException(409,"Only confirmed paid orders can be refunded.")
+    existing=db.scalar(select(PaymentRefund).where(PaymentRefund.payment_order_id==order.id,
+                    PaymentRefund.merchant_refund_key==data.reference))
+    if existing:
+        return {"id":existing.id,"status":existing.status}
+    already=sum(x for x, in db.execute(select(PaymentRefund.amount_paise).where(
+        PaymentRefund.payment_order_id==order.id,
+        PaymentRefund.status.in_(("requested","pending","review","succeeded")))))
+    if already+data.amount_paise>order.amount_paise:
+        raise HTTPException(409,"Refund would exceed captured payment.")
+    if order.provider=="razorpay" and not data.provider_refund_id:
+        raise HTTPException(422,"Provide the refund reference issued by Razorpay.")
+    refund=PaymentRefund(id=str(uuid4()),payment_order_id=order.id,provider=order.provider,
+                         provider_refund_id=data.provider_refund_id,
+                         merchant_refund_key=data.reference,amount_paise=data.amount_paise,
+                         reason=data.reason,actor_id=admin.id,status="requested")
+    db.add(refund)
+    audit(db,"refund_registered",order.id,admin.id,{"refund_id":refund.id})
+    db.commit()
+    return {"id":refund.id,"status":refund.status}
+
+
+@router.post("/admin/payments/refunds/{refund_id}/verify",dependencies=[Depends(verify_origin)])
+def recheck_refund(refund_id:str,admin:User=Depends(require_admin),db:Session=Depends(get_db)):
+    refund=db.scalar(select(PaymentRefund).where(PaymentRefund.id==refund_id).with_for_update())
+    if not refund:
+        raise HTTPException(404,"Refund not found.")
+    return {"id":refund.id,"status":verify_refund(db,refund)}
+
+
+@router.get("/admin/payments/finance")
+def finance_overview(admin:User=Depends(require_admin),db:Session=Depends(get_db)):
+    orders=list(db.scalars(select(PaymentOrder).order_by(PaymentOrder.created_at.desc()).limit(100)))
+    refunds=list(db.scalars(select(PaymentRefund).order_by(PaymentRefund.created_at.desc()).limit(100)))
+    disputes=list(db.scalars(select(PaymentDispute).limit(100)))
+    alerts=list(db.scalars(select(PaymentAlert).where(PaymentAlert.status=="open").limit(100)))
+    settlements=list(db.scalars(select(SettlementEntry).order_by(SettlementEntry.created_at.desc()).limit(100)))
+    return {
+        "orders":[{"id":o.id,"status":o.status,"amount_paise":o.amount_paise,
+                   "provider":o.provider,"course_id":o.course_id} for o in orders],
+        "refunds":[{"id":r.id,"order_id":r.payment_order_id,"status":r.status,
+                    "amount_paise":r.amount_paise,"provider":r.provider} for r in refunds],
+        "disputes":[{"id":d.id,"order_id":d.payment_order_id,"status":d.status,
+                    "amount_paise":d.amount_paise} for d in disputes],
+        "alerts":[{"id":a.id,"severity":a.severity,"message":a.message,
+                   "status":a.status} for a in alerts],
+        "settlements":[{"id":e.id,"provider":e.provider,"reference":e.external_reference,
+                        "net_paise":e.net_paise,"status":e.review_status} for e in settlements],
+    }
+
+
+@router.get("/admin/payments/orders/{order_id}/audit")
+def order_audit(order_id:str,admin:User=Depends(require_admin),db:Session=Depends(get_db)):
+    if not db.get(PaymentOrder,order_id):
+        raise HTTPException(404,"Order not found.")
+    events=list(db.scalars(select(PaymentAudit).where(PaymentAudit.payment_order_id==order_id)
+                           .order_by(PaymentAudit.id.desc()).limit(100)))
+    return [{"action":a.action,"details":a.details,"created_at":a.created_at.isoformat()}
+            for a in events]
+
+
+class SupportInput(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    description:str=Field(min_length=12,max_length=500)
+
+
+@router.post("/student/payments/{order_id}/support",dependencies=[Depends(verify_origin)])
+def open_support_case(order_id:str,data:SupportInput,student:User=Depends(__import__(
+        "app.exams",fromlist=["require_student"]).require_student),db:Session=Depends(get_db)):
+    order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id,
+                    PaymentOrder.student_id==student.id))
+    if not order:
+        raise HTTPException(404,"Payment order not found.")
+    case=PaymentSupportCase(id=str(uuid4()),payment_order_id=order.id,student_id=student.id,
+                            description=data.description)
+    db.add(case)
+    alert(db,"support:"+case.id,"Student reported a payment issue: "+order.id[:12])
+    audit(db,"support_case_opened",order.id,student.id,{"case_id":case.id})
+    db.commit()
+    return {"case_id":case.id,"status":case.status}
+
+
+def run_finance_checks(db:Session):
+    """Durable operational exceptions: do not mark uncertain payments failed."""
+    cutoff=utcnow()-timedelta(hours=2)
+    uncertain=list(db.scalars(select(PaymentOrder).where(
+        PaymentOrder.status.in_(("initiated","pending","review")),
+        PaymentOrder.created_at<cutoff).limit(30)))
+    for o in uncertain:
+        alert(db,"stale:"+o.id,"Payment remains unresolved: "+o.id[:12])
+    old_events=list(db.scalars(select(PaymentWebhookEvent).where(
+        PaymentWebhookEvent.status=="received",
+        PaymentWebhookEvent.attempts>=5).limit(30)))
+    for event in old_events:
+        alert(db,"webhook:"+event.id,"Repeated webhook verification failures: "+event.id[:12])
+    db.commit()
