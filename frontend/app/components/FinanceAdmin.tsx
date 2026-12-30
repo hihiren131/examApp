@@ -11,13 +11,17 @@ type Finance={
 };
 type Support={id:string;payment_order_id:string;status:string;description:string};
 type Outbox={id:string;topic:string;status:string;created_at:string};
-type Panel="overview"|"refunds"|"disputes"|"settlements"|"support"|"alerts"|"outbox";
+type Journal={id:string;order_id:string;source_type:string;description:string;
+  debit_paise:number;credit_paise:number;balanced:boolean;
+  postings:{account:string;side:string;amount_paise:number}[]};
+type Panel="overview"|"ledger"|"refunds"|"disputes"|"settlements"|"support"|"alerts"|"outbox";
 const fmt=(amount:number)=>"₹"+(amount/100).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 
 export default function FinanceAdmin(){
   const [data,setData]=useState<Finance|null>(null);
   const [support,setSupport]=useState<Support[]>([]);
   const [events,setEvents]=useState<Outbox[]>([]);
+  const [journals,setJournals]=useState<Journal[]>([]);
   const [panel,setPanel]=useState<Panel>("overview");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -33,12 +37,13 @@ export default function FinanceAdmin(){
   const [settlementId,setSettlementId]=useState("");
   async function refresh(){
     try{
-      const [fin,cases,outbox]=await Promise.all([
+      const [fin,cases,outbox,ledger]=await Promise.all([
         api<Finance>("/admin/payments/finance"),
         api<Support[]>("/admin/payments/support"),
         api<Outbox[]>("/admin/payments/outbox"),
+        api<Journal[]>("/admin/payments/journals"),
       ]);
-      setData(fin);setSupport(cases);setEvents(outbox);setError("");
+      setData(fin);setSupport(cases);setEvents(outbox);setJournals(ledger);setError("");
     }catch(e){setError(e instanceof Error?e.message:"Unable to load financial controls.");}
   }
   useEffect(()=>{void refresh();},[]);
@@ -84,7 +89,7 @@ export default function FinanceAdmin(){
   const paid=data?.orders.filter(o=>o.status==="paid")||[];
   const sales=paid.reduce((a,o)=>a+o.amount_paise,0);
   const refunds=data?.refunds.filter(r=>r.status==="succeeded").reduce((a,r)=>a+r.amount_paise,0)||0;
-  const panels:Panel[]=["overview","refunds","disputes","settlements","support","alerts","outbox"];
+  const panels:Panel[]=["overview","ledger","refunds","disputes","settlements","support","alerts","outbox"];
   return <section className="section-card payment-finance-admin">
     <div className="staff-heading"><div><h2>Financial operations</h2>
       <p className="sub">Refund verification, accounting, disputes, settlement evidence and support.</p></div>
@@ -105,6 +110,16 @@ export default function FinanceAdmin(){
         <div><strong>{data.alerts.length}</strong><span>Open financial alerts</span></div>
         <p className="sub">These figures are operational indicators, not bank-settled revenue or a tax report. Full ledger and settlement reconciliation requires provider evidence.</p>
       </div>}
+      {panel==="ledger"&&<>
+        <p className="sub">Captured payments and verified refunds produce balanced debit/credit journal pairs. Provider fees and tax settlement postings are not yet independently certified.</p>
+        <div className="table-scroll"><table><thead><tr><th>Order</th><th>Event</th><th>Debit</th><th>Credit</th><th>Check</th><th>Postings</th></tr></thead><tbody>
+          {journals.map(j=><tr key={j.id}><td>{j.order_id.slice(0,8)}</td>
+            <td>{j.source_type}</td><td>{fmt(j.debit_paise)}</td><td>{fmt(j.credit_paise)}</td>
+            <td>{j.balanced?"Balanced":"Needs review"}</td>
+            <td>{j.postings.map((x,i)=><div key={i}>{x.side}: {x.account} — {fmt(x.amount_paise)}</div>)}</td>
+          </tr>)}
+        </tbody></table></div>
+      </>}
       {panel==="refunds"&&<>
         <p className="sub">Issue the refund in the payment provider's dashboard first. This form registers its reference; only provider confirmation marks it complete. No refund is executed by this form.</p>
         <form className="payment-finance-form" onSubmit={onRefund}>
