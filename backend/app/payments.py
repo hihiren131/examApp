@@ -99,7 +99,7 @@ class Razorpay(Provider):
         key, = require_env("RAZORPAY_KEY_ID")
         result = request_json("https://api.razorpay.com/v1/orders", "POST",
                               {"amount": order.amount_paise, "currency": "INR",
-                               "receipt": order.id, "payment_capture": 1},
+                               "receipt": order.id},
                               self.auth())
         if (not isinstance(result.get("id"), str) or
             result.get("amount") != order.amount_paise or result.get("currency") != "INR"):
@@ -138,7 +138,8 @@ class Razorpay(Provider):
             raise HTTPException(400, "Invalid webhook signature.")
         event=json.loads(raw)
         pay=event.get("payload",{}).get("payment",{}).get("entity",{})
-        return (pay.get("order_id") if event.get("event") in ("payment.captured","order.paid") else None)
+        paid_order=event.get("payload",{}).get("order",{}).get("entity",{})
+        return ((pay.get("order_id") or paid_order.get("id")) if event.get("event") in ("payment.captured","order.paid") else None)
 
 
 class Cashfree(Provider):
