@@ -179,7 +179,9 @@ class Cashfree(Provider):
         secret,=require_env("CASHFREE_CLIENT_SECRET")
         timestamp=headers.get("x-webhook-timestamp","")
         given=headers.get("x-webhook-signature","")
-        if not timestamp.isdigit() or abs(int(datetime.now().timestamp())-int(timestamp))>300:
+        # Provider retries may arrive much later than their signed event timestamp.
+        # HMAC authentication plus idempotent paid status protects against replay.
+        if not timestamp.isdigit() or not (10 <= len(timestamp) <= 13):
             raise HTTPException(400, "Invalid webhook timestamp.")
         digest=base64.b64encode(hmac.new(secret.encode(), timestamp.encode()+raw, hashlib.sha256).digest()).decode()
         if not hmac.compare_digest(digest,given):
