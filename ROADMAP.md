@@ -71,3 +71,8 @@ Agree requirements and acceptance criteria; update models/migrations/API/UI and 
 ### Phase 1 handoff and remaining real-money activation gates
 
 Phase 1 infrastructure is implemented. **Not yet completed:** end-to-end verification with merchant Razorpay/Cashfree sandbox accounts, timed network partitions, distributed stress/load testing with multiple Railway containers, actual bank capture/refund evidence, independent settlement reconciliation and merchant-operational signoff. Prioritize staging sandbox certification before enabling real checkout. A `review` state is deliberately non-retryable while provider payment status is uncertain; it requires operator investigation rather than automatic second charge. Refunds, double-entry ledger and post-payment financial operations remain Phase 2.
+
+
+### Phase 2 follow-up items before live financial certification
+
+Phase 2 code and administration are present, but real money remains disabled. Still needed: provider sandbox testing of actual refund and chargeback flows, automated PSP **bank settlement** imports with match/review/fee posting, support for settlement and tax accounting policies, delivery of durable outbox events to a verified subscriber, external real-time paging/email alerting, deployment/database failure injection, compliance review, access-retention policy on refunds/chargebacks, and a documented manual merchant dispute/refund procedure.
