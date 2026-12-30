@@ -171,3 +171,9 @@ The outbox is currently a durable event producer with an inspection UI, not a co
 
 
 The student-only `GET /student/finance/history` endpoint returns each authenticated student's payment order, refund statuses and support case summaries. `GET /admin/payments/journals` provides read-only journal and posting details, including a debit=credit check; neither endpoint exposes PSP secrets or raw banking identifiers.
+
+### Staff deletion and shared catalogue management
+
+The staff-only catalogue snapshot is `GET /staff/catalogue`. Both staff roles use `POST /staff/catalogue/papers`, `PUT /staff/catalogue/papers/{paper_id}` and `PUT /staff/catalogue/exams/{exam_id}`; existing /admin/catalogue aliases retain their administrator-only authorization. All mutations verify the request origin.
+
+DELETE routes: `/staff/subjects/{id}`, `/staff/exam-categories/{id}`, `/staff/exams/{id}?revision=N`, `/staff/exam-sets/{id}?revision=N`, `/staff/catalogue/papers/{id}` and `/staff/catalogue/exams/{id}?category_id=N` (unlink category only). Success returns 204; unauthenticated/unauthorized callers receive 401/403, absent rows 404, and stale revisions or dependent records 409. Deletes lock the parent row, check dependencies, and commit atomically; existing FK constraints and rollback on integrity errors prevent orphaned records under concurrency. Exam start and checkout lock the exam/course row for the duration of attempt/order creation, respectively; enrollment already locks the course. No schema change or data reset is needed. Only owned exam questions or set membership/promotional rows are deleted along with an eligible parent; there is no cascading deletion of student or payment history.

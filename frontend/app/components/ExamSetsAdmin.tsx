@@ -2,6 +2,7 @@
 
 import {useEffect, useState} from "react";
 import {api} from "@/lib/api";
+import DeleteAction from "./DeleteAction";
 import type {Category, Course, ExamCard} from "./Catalogue";
 import {SetCard} from "./ExamSetCard";
 
@@ -76,13 +77,19 @@ export default function ExamSetsAdmin({active}:{active:boolean}){
       closeEditorAfterSave();setNotice({text:locked?"Exam set presentation updated.":published?"Exam set published.":"Exam set draft saved.",error:false});await load();
     }catch(e){fail(e instanceof Error?e.message:"Unable to save exam set.");}finally{setBusy(false);}
   }
+  async function remove(c:Course){
+    if(disabled)return;
+    setBusy(true);setNotice(null);
+    try{await api(`/staff/exam-sets/${c.id}?revision=${c.revision}`,{method:"DELETE"});setData(d=>d?{...d,courses:d.courses.filter(x=>x.id!==c.id)}:d);setNotice({text:"Exam set deleted. Its individual exams were retained.",error:false});}
+    catch(e){setNotice({text:e instanceof Error?e.message:"Unable to delete exam set.",error:true});}finally{setBusy(false);}
+  }
   return <div><div className="staff-heading"><div><h1>Exam sets</h1><p className="sub">Create free or paid sets, organize included exams and customize the catalogue card.</p></div><div className="staff-actions"><button className="primary" disabled={disabled} onClick={()=>edit(null)}>+ Create Exam Set</button><button className="secondary" disabled={disabled} onClick={load}>Refresh</button></div></div>
     {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
     {!data?<p role="status">Loading exam sets…</p>:<div className="catalogue-admin-courses set-admin-list-first">
       {!editorOpen?<div className="set-admin-sidebar">
         <section className="section-card"><div className="staff-heading"><h2>All exam sets</h2></div>
           {!data.courses.length&&<p className="sub">No exam sets yet. Create your first set.</p>}
-          {data.courses.map(c=><div className="catalogue-admin-row" key={c.id}><div><strong>{c.title}</strong><small>{data.categories.find(x=>x.id===c.category_id)?.name} · {c.access_type==="free"?"Free":"Paid"} · {c.exam_ids.length} exams · {c.published?"Published":"Draft"}</small></div><button className="secondary" disabled={disabled} onClick={()=>edit(c)}>Edit</button></div>)}
+          {data.courses.map(c=><div className="catalogue-admin-row" key={c.id}><div><strong>{c.title}</strong><small>{data.categories.find(x=>x.id===c.category_id)?.name} · {c.access_type==="free"?"Free":"Paid"} · {c.exam_ids.length} exams · {c.published?"Published":"Draft"}</small></div><div className="staff-actions"><button className="secondary" disabled={disabled} onClick={()=>edit(c)}>Edit</button><DeleteAction name={c.title} disabled={disabled} onConfirm={()=>void remove(c)} detail="Individual exams will remain. / વ્યક્તિગત પરીક્ષાઓ યથાવત રહેશે."/></div></div>)}
         </section>
       </div>:<div className="set-admin-editor-page"><button type="button" className="exam-link" disabled={disabled} onClick={closeEditor}>← All exam sets</button><section className="section-card set-preview"><h2>Catalogue preview</h2><SetCard course={preview} category={category} exams={data.exams}/></section>
       <section className="section-card"><h2>{locked?"Edit published set presentation":id?"Edit exam set":"Create exam set"}</h2>

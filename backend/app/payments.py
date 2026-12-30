@@ -425,7 +425,7 @@ def checkout(course_id:int,request:Request,student:User=Depends(require_student)
         if prior.status=="paid":
             raise HTTPException(409,"This purchase has already been completed.")
         return checkout_response(prior)
-    course=db.scalar(select(Course).where(Course.id==course_id,Course.published.is_(True)))
+    course=db.scalar(select(Course).where(Course.id==course_id,Course.published.is_(True)).with_for_update(read=True))
     if not course or course.access_type!="paid":
         raise HTTPException(404,"Paid exam set not found.")
     if db.get(Enrollment,(course_id,student.id)):

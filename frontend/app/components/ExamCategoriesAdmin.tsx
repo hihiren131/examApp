@@ -2,6 +2,7 @@
 
 import {FormEvent, useEffect, useState} from "react";
 import {api} from "@/lib/api";
+import DeleteAction from "./DeleteAction";
 import type {Category} from "./Catalogue";
 
 const blank = () => ({name:"", description:"", active:true});
@@ -52,6 +53,13 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
     finally{setBusy(false);}
   }
 
+  async function remove(c:Category){
+    if(busy||loading)return;
+    setBusy(true);setNotice(null);
+    try{await api(`/staff/exam-categories/${c.id}`,{method:"DELETE"});setCategories(items=>items.filter(x=>x.id!==c.id));setNotice({text:"Exam category deleted.",error:false});}
+    catch(e){setNotice({text:errorText(e),error:true});}finally{setBusy(false);}
+  }
+
   const search=query.trim().toLowerCase();
   const shown=categories.filter(c=>(status==="all"||c.active===(status==="active"))&&(c.name+" "+c.description).toLowerCase().includes(search));
 
@@ -82,7 +90,7 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
         {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
         {loading?<p role="status">Loading categories…</p>:<div className="table-scroll">
           <table className="staff-table"><thead><tr><th>Category</th><th>Status</th><th>Action</th></tr></thead><tbody>
-          {shown.map(c=><tr key={c.id}><td><strong>{c.name}</strong>{c.description&&<small>{c.description}</small>}</td><td><span className={`exam-pill ${c.active?"submitted":"in_progress"}`}>{c.active?"Active":"Archived"}</span></td><td><button className="secondary" disabled={busy} onClick={()=>edit(c)} aria-label={"Edit "+c.name}>Edit</button></td></tr>)}
+          {shown.map(c=><tr key={c.id}><td><strong>{c.name}</strong>{c.description&&<small>{c.description}</small>}</td><td><span className={`exam-pill ${c.active?"submitted":"in_progress"}`}>{c.active?"Active":"Archived"}</span></td><td><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>edit(c)} aria-label={"Edit "+c.name}>Edit</button><DeleteAction name={c.name} disabled={busy||loading} onConfirm={()=>void remove(c)}/></div></td></tr>)}
           </tbody></table>{!shown.length&&<p className="sub">No matching categories.</p>}
         </div>}
       </section>}

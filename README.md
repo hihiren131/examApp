@@ -499,7 +499,7 @@ Migration `0006_auth_security` is additive; back up the database before deployin
 Admins and teachers manage categories in **Exam categories**; select Create category or Edit, then save the name and optional description. Admins alone can archive or restore visibility. Admins and teachers can create exams with an active category and a free/paid access type, optionally selecting a compatible draft exam set. In **Exam sets**, create a named set (e.g. GPSC Set 1), select its category and free/paid access, and add or reorder up to 100 existing or draft exams. Free sets accept only free exams; paid sets can include free previews. Publish all member exams before publishing the set. Published set membership, category and access are locked to preserve student access. Students browse by category/access, enroll in free sets and track progress. Paid access stays locked until entitlement/payment is implemented. No sample sets are required.
 
 ### Gujarat previous papers
-In Admin → Exam categories, uncheck visibility to archive a category. In Admin → Catalogue → Previous papers, add a title, year, category, source name and HTTPS URL, and choose publication status. Public/student Browse → Previous papers displays linked sources by category; PDFs are not hosted by examApp. The initial migration includes two source references per Gujarat exam group.
+In Admin → Exam categories, uncheck visibility to archive a category. In Admin or Teacher → Catalogue → Previous papers, add a title, year, category, source name and HTTPS URL, and choose publication status. Public/student Browse → Previous papers displays linked sources by category; PDFs are not hosted by examApp. The initial migration includes two source references per Gujarat exam group.
 
 ### Exam set catalogue cards
 
@@ -598,3 +598,7 @@ New tables are installed with additive Alembic revision `0012_finance_controls`.
 ### Student purchase and support history
 
 Students can open **My payments** on the Student dashboard to see their own payment attempts and recorded refund statuses and open payment support cases for completed or pending orders. The list is scoped to their login; admin and other students cannot fetch another student's payment history. Refund amounts and statuses reflect provider-confirmed records, not a promise of settlement timing. Admin → Financial operations → Ledger provides read-only balanced debit/credit postings (up to the latest 100 journals).
+
+### Delete staff-managed content
+
+Administrators and teachers see Subjects, Exams, Exam categories, Exam sets and Catalogue. Choose **Delete** on the relevant list row and confirm. The server refuses to delete subjects/categories still in use, exams with attempts or set memberships, built-in samples, and sets with enrollment or payment history. Deleting an otherwise eligible set preserves its individual exams. In Catalogue → Exam assignments, **Remove assignment** unlinks the selected category, not the exam; set memberships may prevent unlinking. Previous-paper deletion removes only the catalogue reference. Students retain Browse and their own exam/course views; they cannot call staff endpoints. No migration is required.

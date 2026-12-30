@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, JSON, LargeBinary, UniqueConstraint, func, select, delete
 from sqlalchemy.exc import IntegrityError
@@ -13,7 +13,7 @@ from .main import Base, User, get_db, require_admin, verify_origin
 from .exams import Exam, ExamType, ExamSection, Question, ExamAttempt, require_student, current_sample_code, retired_sample, sample_display_title, LEGACY_SAMPLE_CODE, EXPANDED_SAMPLE_CODE
 
 from .paper_seed_0008 import CATEGORIES
-from .authoring import require_staff
+from .authoring import require_staff, commit_deletion
 from .course_media import MAX_ENCODED, normalize_cover
 
 DEFAULT_CATEGORIES = tuple(name for name, _ in CATEGORIES)
@@ -235,6 +235,7 @@ def snapshot(db, public=True):
 def public_catalogue(db: Session = Depends(get_db)):
     return snapshot(db)
 
+@router.get("/staff/catalogue", dependencies=[Depends(require_staff)])
 @router.get("/admin/catalogue", dependencies=[Depends(require_admin)])
 def admin_catalogue(db: Session = Depends(get_db)):
     return snapshot(db, False)
@@ -275,6 +276,20 @@ def update_category(category_id: int, data: CategoryInput, user: User = Depends(
         raise HTTPException(403, "Only administrators can archive or restore categories.")
     return save_category(db, data, row)
 
+@router.delete("/staff/exam-categories/{category_id}", status_code=204, dependencies=staff_guard)
+@router.delete("/admin/catalogue/categories/{category_id}", status_code=204, dependencies=admin_guard)
+def delete_category(category_id: int, db: Session = Depends(get_db)):
+    row = db.scalar(select(ExamCategory).where(ExamCategory.id == category_id).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Category not found. / શ્રેણી મળી નથી.")
+    if (db.scalar(select(ExamCategoryLink.exam_id).where(ExamCategoryLink.category_id == category_id).limit(1)) is not None
+        or db.scalar(select(Course.id).where(Course.category_id == category_id).limit(1)) is not None
+        or db.scalar(select(PreviousPaper.id).where(PreviousPaper.category_id == category_id).limit(1)) is not None):
+        raise HTTPException(409, "This category is used by exams, exam sets or previous papers. Remove those links first. / આ શ્રેણી અન્ય રેકોર્ડમાં વપરાય છે.")
+    db.delete(row)
+    commit_deletion(db)
+
+
 def save_paper(db, row, data):
     category_exists(db, data.category_id)
     for key, value in data.model_dump().items():
@@ -287,16 +302,28 @@ def save_paper(db, row, data):
         raise HTTPException(409, "This paper already exists for the category and year.")
     return paper_dict(row)
 
+@router.post("/staff/catalogue/papers", status_code=201, dependencies=staff_guard)
 @router.post("/admin/catalogue/papers", status_code=201, dependencies=admin_guard)
 def create_paper(data: PaperInput, db: Session = Depends(get_db)):
     return save_paper(db, PreviousPaper(), data)
 
+@router.put("/staff/catalogue/papers/{paper_id}", dependencies=staff_guard)
 @router.put("/admin/catalogue/papers/{paper_id}", dependencies=admin_guard)
 def update_paper(paper_id: int, data: PaperInput, db: Session = Depends(get_db)):
     row = db.scalar(select(PreviousPaper).where(PreviousPaper.id == paper_id).with_for_update())
     if row is None:
         raise HTTPException(404, "Previous paper not found.")
     return save_paper(db, row, data)
+
+@router.delete("/staff/catalogue/papers/{paper_id}", status_code=204, dependencies=staff_guard)
+@router.delete("/admin/catalogue/papers/{paper_id}", status_code=204, dependencies=admin_guard)
+def delete_paper(paper_id: int, db: Session = Depends(get_db)):
+    row = db.scalar(select(PreviousPaper).where(PreviousPaper.id == paper_id).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Previous paper not found. / અગાઉનું પ્રશ્નપત્ર મળ્યું નથી.")
+    db.delete(row)
+    commit_deletion(db)
+
 
 def active_category(db, category_id):
     category = db.get(ExamCategory, category_id)
@@ -314,7 +341,7 @@ def assign_exam_category(db, exam_id, category_id):
         return
     set_categories = set(db.scalars(select(Course.category_id).join(CourseExam).where(CourseExam.exam_id == exam_id)))
     if any(c != category_id for c in set_categories):
-        raise HTTPException(409, "Remove this exam from mismatched draft sets before changing its category.")
+        raise HTTPException(409, "Remove this exam from mismatched draft sets before changing its category. / શ્રેણી બદલતાં પહેલાં પરીક્ષાને અસંગત ડ્રાફ્ટ સેટમાંથી દૂર કરો.")
     if category_id is None:
         if link:
             db.delete(link)
@@ -324,6 +351,7 @@ def assign_exam_category(db, exam_id, category_id):
         db.add(ExamCategoryLink(exam_id=exam_id, category_id=category_id))
 
 
+@router.put("/staff/catalogue/exams/{exam_id}", dependencies=staff_guard)
 @router.put("/admin/catalogue/exams/{exam_id}", dependencies=admin_guard)
 def categorize_exam(exam_id: int, data: CategoryLinkInput, db: Session = Depends(get_db)):
     exam = db.scalar(select(Exam).where(Exam.id == exam_id).with_for_update())
@@ -336,6 +364,23 @@ def categorize_exam(exam_id: int, data: CategoryLinkInput, db: Session = Depends
         exam.revision += 1
     db.commit()
     return {"exam_id": exam_id, "category_id": data.category_id}
+
+@router.delete("/staff/catalogue/exams/{exam_id}", status_code=204, dependencies=staff_guard)
+@router.delete("/admin/catalogue/exams/{exam_id}", status_code=204, dependencies=admin_guard)
+def delete_exam_assignment(exam_id: int, category_id: int = Query(gt=0), db: Session = Depends(get_db)):
+    """Remove the category assignment only; never delete an exam from Catalogue."""
+    exam = db.scalar(select(Exam).where(Exam.id == exam_id).with_for_update())
+    if exam is None:
+        raise HTTPException(404, "Exam not found. / પરીક્ષા મળી નથી.")
+    link = db.get(ExamCategoryLink, exam_id)
+    if link is None:
+        raise HTTPException(404, "Exam category assignment not found. / પરીક્ષાની શ્રેણી મળી નથી.")
+    if link.category_id != category_id:
+        raise HTTPException(409, "The assignment changed. Refresh before removing it. / શ્રેણી બદલાઈ છે. ફરીથી લોડ કરો.")
+    assign_exam_category(db, exam_id, None)
+    exam.revision += 1
+    commit_deletion(db)
+
 
 def apply_presentation(db, row, data):
     """Staff writes use the course revision and lock; cover data is never in listings."""
@@ -454,6 +499,26 @@ def update_course(course_id: int, data: CourseInput, db: Session = Depends(get_d
     if row.revision != data.revision:
         raise HTTPException(409, "Course was updated. Refresh before editing.")
     return save_course(db, row, data)
+
+@router.delete("/staff/exam-sets/{course_id}", status_code=204, dependencies=staff_guard)
+@router.delete("/admin/catalogue/courses/{course_id}", status_code=204, dependencies=admin_guard)
+def delete_course(course_id: int, revision: int = Query(ge=1), db: Session = Depends(get_db)):
+    from .payments import PaymentOrder
+    row = db.scalar(select(Course).where(Course.id == course_id).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Exam set not found. / પરીક્ષા સેટ મળ્યો નથી.")
+    if row.revision != revision:
+        raise HTTPException(409, "Exam set was updated. Refresh before deleting. / પરીક્ષા સેટ બદલાયો છે. ફરીથી લોડ કરો.")
+    if (db.scalar(select(Enrollment.student_id).where(Enrollment.course_id == course_id).limit(1)) is not None
+        or db.scalar(select(PaymentOrder.id).where(PaymentOrder.course_id == course_id).limit(1)) is not None):
+        raise HTTPException(409, "This exam set has enrollment or payment history and cannot be deleted. / આ સેટમાં નોંધણી અથવા ચુકવણીનો ઇતિહાસ છે.")
+    # Remove set-owned associations/media only. The individual exams and their history remain.
+    db.execute(delete(CourseExam).where(CourseExam.course_id == course_id))
+    db.execute(delete(CoursePresentation).where(CoursePresentation.course_id == course_id))
+    db.execute(delete(CourseCover).where(CourseCover.course_id == course_id))
+    db.delete(row)
+    commit_deletion(db)
+
 
 @router.get("/student/catalogue")
 def student_catalogue(student: User = Depends(require_student), db: Session = Depends(get_db)):

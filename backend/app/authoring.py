@@ -3,14 +3,14 @@ from decimal import Decimal
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .main import User, get_db, require_user, verify_origin
-from .exams import Subject, Exam, ExamType, ExamSection, Question, QuestionOption, ExamAttempt
+from .exams import Subject, Exam, ExamType, ExamSection, Question, QuestionOption, ExamAttempt, LEGACY_SAMPLE_CODE, EXPANDED_SAMPLE_CODE
 
 DEFAULT_SUBJECTS = (
     ("maths", "Maths"),
@@ -144,6 +144,26 @@ def update_subject(subject_id: int, data: SubjectInput, db: Session = Depends(ge
     if subject is None:
         raise HTTPException(404, "Subject not found.")
     return save_subject(db, subject, data)
+
+
+def commit_deletion(db):
+    """Commit guarded deletes, including FK races, without exposing database errors."""
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Related records prevent deletion. Refresh and try again. / સંબંધિત રેકોર્ડ હોવાથી કાઢી શકાતું નથી.")
+
+
+@router.delete("/subjects/{subject_id}", status_code=204, dependencies=write_guard)
+def delete_subject(subject_id: int, db: Session = Depends(get_db)):
+    subject = db.scalar(select(Subject).where(Subject.id == subject_id).with_for_update())
+    if subject is None:
+        raise HTTPException(404, "Subject not found. / વિષય મળ્યો નથી.")
+    if db.scalar(select(ExamSection.id).where(ExamSection.subject_id == subject_id).limit(1)) is not None:
+        raise HTTPException(409, "This subject is used by an exam and cannot be deleted. / આ વિષય પરીક્ષામાં વપરાય છે.")
+    db.delete(subject)
+    commit_deletion(db)
 
 
 def attempt_count(db, exam_id):
@@ -292,6 +312,25 @@ def update_exam(exam_id: int, data: ExamUpdate, db: Session = Depends(get_db)):
     exam.revision += 1
     db.commit()
     return exam_data(db, exam)
+
+
+@router.delete("/exams/{exam_id}", status_code=204, dependencies=write_guard)
+def delete_exam(exam_id: int, revision: int = Query(ge=1), db: Session = Depends(get_db)):
+    from .catalogue import CourseExam, ExamCategoryLink
+    exam = get_exam(db, exam_id, lock=True)
+    if exam.revision != revision:
+        raise HTTPException(409, "Exam was updated. Refresh before deleting. / પરીક્ષા બદલાઈ છે. ફરીથી લોડ કરો.")
+    if exam.code in (LEGACY_SAMPLE_CODE, EXPANDED_SAMPLE_CODE):
+        raise HTTPException(409, "Built-in sample exams cannot be deleted. / મૂળભૂત નમૂનાની પરીક્ષા કાઢી શકાતી નથી.")
+    if attempt_count(db, exam.id):
+        raise HTTPException(409, "This exam has student attempts and cannot be deleted. / આ પરીક્ષાના વિદ્યાર્થી પ્રયાસો છે.")
+    if db.scalar(select(CourseExam.course_id).where(CourseExam.exam_id == exam.id).limit(1)) is not None:
+        raise HTTPException(409, "Remove this exam from its exam sets before deleting it. / પહેલાં પરીક્ષાને પરીક્ષા સેટમાંથી દૂર કરો.")
+    link = db.get(ExamCategoryLink, exam.id)
+    if link is not None:
+        db.delete(link)
+    db.delete(exam)  # ORM deletes only this exam's owned sections, questions and options.
+    commit_deletion(db)
 
 
 @router.post("/exams/{exam_id}/publish", dependencies=write_guard)

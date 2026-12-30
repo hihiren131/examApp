@@ -1,6 +1,7 @@
 "use client";
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import DeleteAction from "./DeleteAction";
 import type { CatalogueData, PreviousPaper } from "./Catalogue";
 
 
@@ -15,13 +16,32 @@ export default function CatalogueAdmin({active}:{active:boolean}){
   const [categoryId,setCategoryId]=useState<number|null>(null);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState<{text:string;error:boolean}|null>(null);
-  async function load(){try{setData(await api<CatalogueData>("/admin/catalogue"));}catch(e){setNotice({text:e instanceof Error?e.message:"Could not load catalogue.",error:true});}}
+  async function load(){try{setData(await api<CatalogueData>("/staff/catalogue"));}catch(e){setNotice({text:e instanceof Error?e.message:"Could not load catalogue.",error:true});}}
   useEffect(()=>{if(active)void load();},[active]);
-  async function run(fn:()=>Promise<unknown>,success:string,after?:()=>void){setBusy(true);setNotice(null);try{await fn();after?.();setNotice({text:success,error:false});await load();}catch(e){setNotice({text:e instanceof Error?e.message:"Unable to save.",error:true});}finally{setBusy(false);}}
+  async function run(fn:()=>Promise<unknown>,success:string,after?:()=>void){if(busy)return;setBusy(true);setNotice(null);try{await fn();after?.();setNotice({text:success,error:false});await load();}catch(e){setNotice({text:e instanceof Error?e.message:"Unable to save.",error:true});}finally{setBusy(false);}}
   function editPaper(p:PreviousPaper|null){setPaperFormOpen(true);setPaperEdit(p?.id??null);setPaper(p?{category_id:p.category_id,title:p.title,year:p.year,source_name:p.source_name,source_url:p.source_url,published:p.published}:emptyPaper());setNotice(null);}
   function closePaper(){if(busy)return;setPaperFormOpen(false);setPaperEdit(null);setPaper(emptyPaper());}
-  function savePaper(e:FormEvent){e.preventDefault();void run(()=>api("/admin/catalogue/papers"+(paperEdit?"/"+paperEdit:""),{method:paperEdit?"PUT":"POST",body:JSON.stringify(paper)}),"Previous paper saved.",()=>{setPaperFormOpen(false);setPaperEdit(null);setPaper(emptyPaper());});}
-  function saveAssignment(e:FormEvent){e.preventDefault();if(examId===null)return;void run(()=>api("/admin/catalogue/exams/"+examId,{method:"PUT",body:JSON.stringify({category_id:categoryId})}),"Exam category saved.");}
+  function savePaper(e:FormEvent){e.preventDefault();void run(()=>api("/staff/catalogue/papers"+(paperEdit?"/"+paperEdit:""),{method:paperEdit?"PUT":"POST",body:JSON.stringify(paper)}),"Previous paper saved.",()=>{setPaperFormOpen(false);setPaperEdit(null);setPaper(emptyPaper());});}
+  function saveAssignment(e:FormEvent){
+    e.preventDefault();if(examId===null||busy)return;
+    const selected=data?.exams.find(x=>x.id===examId);
+    if(categoryId===null&&selected?.category_id!=null){
+      if(window.confirm(`Remove the category assignment for "${selected.title}"? The exam will remain.\nશ્રેણીનું જોડાણ દૂર કરવું છે? પરીક્ષા યથાવત રહેશે.`)){
+        removeAssignment(examId,selected.category_id);
+      }
+      return;
+    }
+    void run(()=>api("/staff/catalogue/exams/"+examId,{method:"PUT",body:JSON.stringify({category_id:categoryId})}),"Exam category saved.");
+  }
+  function removePaper(p:PreviousPaper){
+    void run(()=>api(`/staff/catalogue/papers/${p.id}`,{method:"DELETE"}),"Previous paper deleted.",()=>setData(d=>d?{...d,papers:(d.papers??[]).filter(x=>x.id!==p.id)}:d));
+  }
+  function removeAssignment(exam:number,category:number){
+    void run(()=>api(`/staff/catalogue/exams/${exam}?category_id=${category}`,{method:"DELETE"}),"Category assignment removed. The exam was retained.",()=>{
+      setData(d=>d?{...d,exams:d.exams.map(e=>e.id===exam?{...e,category_id:null}:e)}:d);
+      if(examId===exam)setCategoryId(null);
+    });
+  }
   return <div><div className="staff-heading"><div><h1>Catalogue management</h1><p className="sub">Assign categories to existing exams and manage previous papers.</p></div><button className="secondary" onClick={load} disabled={busy}>Refresh</button></div>
     <nav className="staff-tabs" aria-label="Catalogue management">{[["assign","Exam assignments"],["papers","Previous papers"]].map(([id,label])=><button key={id} disabled={busy} className={mode===id?"active":""} onClick={()=>{setMode(id as typeof mode);setNotice(null);}}>{label}</button>)}</nav>
     {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
@@ -33,7 +53,7 @@ export default function CatalogueAdmin({active}:{active:boolean}){
       <label htmlFor="paper-source">Source name</label><input id="paper-source" required maxLength={150} value={paper.source_name} onChange={e=>setPaper({...paper,source_name:e.target.value})}/>
       <label htmlFor="paper-url">HTTPS paper or source page URL</label><input id="paper-url" type="url" required maxLength={2048} value={paper.source_url} onChange={e=>setPaper({...paper,source_url:e.target.value})}/>
       <label className="catalogue-category-toggle"><input type="checkbox" checked={paper.published} onChange={e=>setPaper({...paper,published:e.target.checked})}/> Published</label><button className="primary" disabled={busy}>Save previous paper</button><button type="button" className="secondary" disabled={busy} onClick={closePaper}>Cancel</button>
-    </form></section>}{!paperFormOpen&&<section className="section-card"><h2>Paper catalogue</h2>{(data.papers??[]).map(p=><div key={p.id} className="catalogue-admin-row"><div><strong>{p.title} ({p.year})</strong><small>{data.categories.find(c=>c.id===p.category_id)?.name} · {p.published?"Published":"Hidden"} · {p.source_name}</small></div><button className="secondary" disabled={busy} onClick={()=>editPaper(p)}>Edit</button></div>)}</section>}</div>:
-    <section className="section-card"><h2>Categorize an existing exam</h2><form onSubmit={saveAssignment}><label htmlFor="cat-exam">Exam</label><select id="cat-exam" required value={examId??""} onChange={e=>{const id=Number(e.target.value)||null;setExamId(id);setCategoryId(data.exams.find(x=>x.id===id)?.category_id??null);}} disabled={busy}><option value="">Select exam</option>{data.exams.map(e=><option key={e.id} value={e.id}>{e.title} ({e.published?"Published":"Draft"})</option>)}</select><label htmlFor="assign-category">Category</label><select id="assign-category" value={categoryId??""} onChange={e=>setCategoryId(Number(e.target.value)||null)} disabled={busy||examId===null}><option value="">Uncategorized</option>{data.categories.filter(c=>c.active||c.id===categoryId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><button className="primary" disabled={busy||examId===null}>Save assignment</button></form><div className="table-scroll"><table><thead><tr><th>Exam</th><th>Category</th></tr></thead><tbody>{data.exams.map(e=><tr key={e.id}><td>{e.title}</td><td>{data.categories.find(c=>c.id===e.category_id)?.name??"Uncategorized"}</td></tr>)}</tbody></table></div></section>}
+    </form></section>}{!paperFormOpen&&<section className="section-card"><h2>Paper catalogue</h2>{(data.papers??[]).map(p=><div key={p.id} className="catalogue-admin-row"><div><strong>{p.title} ({p.year})</strong><small>{data.categories.find(c=>c.id===p.category_id)?.name} · {p.published?"Published":"Hidden"} · {p.source_name}</small></div><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>editPaper(p)}>Edit</button><DeleteAction name={p.title} disabled={busy} onConfirm={()=>removePaper(p)}/></div></div>)}</section>}</div>:
+    <section className="section-card"><h2>Categorize an existing exam</h2><form onSubmit={saveAssignment}><label htmlFor="cat-exam">Exam</label><select id="cat-exam" required value={examId??""} onChange={e=>{const id=Number(e.target.value)||null;setExamId(id);setCategoryId(data.exams.find(x=>x.id===id)?.category_id??null);}} disabled={busy}><option value="">Select exam</option>{data.exams.map(e=><option key={e.id} value={e.id}>{e.title} ({e.published?"Published":"Draft"})</option>)}</select><label htmlFor="assign-category">Category</label><select id="assign-category" value={categoryId??""} onChange={e=>setCategoryId(Number(e.target.value)||null)} disabled={busy||examId===null}><option value="">Uncategorized</option>{data.categories.filter(c=>c.active||c.id===categoryId).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><button className="primary" disabled={busy||examId===null}>Save assignment</button></form><div className="table-scroll"><table><thead><tr><th>Exam</th><th>Category</th><th>Actions</th></tr></thead><tbody>{data.exams.map(e=><tr key={e.id}><td>{e.title}</td><td>{data.categories.find(c=>c.id===e.category_id)?.name??"Uncategorized"}</td><td><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>{setExamId(e.id);setCategoryId(e.category_id);}}>Edit</button>{e.category_id!==null&&<DeleteAction assignment name={e.title} disabled={busy} onConfirm={()=>removeAssignment(e.id,e.category_id!)}/>}</div></td></tr>)}</tbody></table></div></section>}
   </div>;
 }
