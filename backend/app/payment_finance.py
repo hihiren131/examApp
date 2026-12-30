@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func, select, and_
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from .main import Base, User, get_db, require_admin, verify_origin
+from .main import Base, User, SessionLocal, get_db, require_admin, verify_origin
 from .payments import PaymentOrder, PaymentTransition, PaymentWebhookEvent, PROVIDERS, utcnow, aware, request_json
 from .catalogue import Enrollment
 from .exams import require_student
@@ -343,3 +343,25 @@ def run_finance_checks(db:Session):
     for event in old_events:
         alert(db,"webhook:"+event.id,"Repeated webhook verification failures: "+event.id[:12])
     db.commit()
+
+
+def finance_reconciliation_tick():
+    """Recheck provider refunds, record exceptions, never execute money movement."""
+    with SessionLocal() as db:
+        run_finance_checks(db)
+    # Refund status reconciliation is read-only and safe when the global
+    # checkout flag is disabled. No automatic refund creation or retries.
+    with SessionLocal() as db:
+        ids=list(db.scalars(select(PaymentRefund.id).where(
+            PaymentRefund.status.in_(("requested","pending","review")),
+            PaymentRefund.created_at<utcnow()-timedelta(seconds=60)
+        ).limit(15)))
+    for refund_id in ids:
+        try:
+            with SessionLocal() as db:
+                refund=db.scalar(select(PaymentRefund).where(
+                    PaymentRefund.id==refund_id).with_for_update(skip_locked=True))
+                if refund is not None:
+                    verify_refund(db,refund)
+        except Exception:
+            log.warning("finance_refund_recheck_failed refund_id=%s",refund_id)
