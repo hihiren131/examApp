@@ -467,6 +467,9 @@ def grant_if_paid(db,order,provider,payload=None):
     order.provider_payment_id=str(payment_id)
     transition(db,order,"paid","provider_verified")
     order.next_check_at=None
+    # Posting, audit and outbox are part of the same transaction as access.
+    from .payment_finance import record_capture
+    record_capture(db,order)
     db.commit()
     return True
 
@@ -653,6 +656,8 @@ async def payment_reconciliation_worker():
     while True:
         try:
             await asyncio.to_thread(reconcile_due)
+            from .payment_finance import finance_reconciliation_tick
+            await asyncio.to_thread(finance_reconciliation_tick)
         except Exception:
             log.exception("payment_reconciliation_tick_failed")
         await asyncio.sleep(interval)
