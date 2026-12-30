@@ -347,3 +347,22 @@ select:focus{outline:2px solid #4d67e84d}
 .catalogue-papers-layout{display:grid;gap:16px;min-width:0}
 .catalogue-papers-layout>.staff-heading{align-items:center}
 @media (max-width:600px){.catalogue-papers-layout .staff-heading{flex-wrap:wrap}}
+
+/* Payment finance: small-screen friendly operational controls. */
+.payment-finance-admin{margin-top:20px;min-width:0}
+.payment-finance-tabs{margin:12px 0 16px;gap:8px}
+.payment-finance-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin-bottom:16px}
+.payment-finance-summary>div{border:1px solid #d8e3ec;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:4px}
+.payment-finance-summary>div strong{font-size:21px}
+.payment-finance-summary>div span{font-size:12px;opacity:.75}
+.payment-finance-summary>p{grid-column:1/-1}
+.payment-finance-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;align-items:end;margin:14px 0 20px;padding:15px;border:1px solid #d8e3ec;border-radius:12px}
+.payment-finance-form label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.payment-finance-form input,.payment-finance-form select{min-width:0;width:100%;margin:0}
+.payment-finance-form>button{min-height:41px}
+.payment-support-form{display:grid;gap:8px;padding:12px;border:1px solid #cbd5e1;border-radius:10px;margin-top:10px}
+.payment-support-form textarea{min-height:90px;width:100%}
+.payment-support-form>button{justify-self:start}
+.payment-finance-admin .table-scroll{margin-top:10px}
+.payment-finance-admin .table-scroll th,.payment-finance-admin .table-scroll td{white-space:normal}
+@media(max-width:640px){.payment-finance-form{grid-template-columns:1fr;padding:12px}.payment-finance-tabs button{flex:1 1 28%}}
