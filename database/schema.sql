@@ -49,6 +49,21 @@ CREATE TABLE payment_settings (
 	PRIMARY KEY (id)
 );
 
+CREATE TABLE payment_webhook_events (
+	id VARCHAR(36) NOT NULL,
+	provider VARCHAR(32) NOT NULL,
+	event_key VARCHAR(128) NOT NULL,
+	provider_order_id VARCHAR(128),
+	status VARCHAR(16) DEFAULT 'received' NOT NULL,
+	attempts INTEGER DEFAULT '0' NOT NULL,
+	next_attempt_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (provider, event_key),
+	CHECK (status IN ('received', 'processed', 'ignored'))
+);
+CREATE INDEX ix_payment_webhooks_due ON payment_webhook_events (next_attempt_at);
+
 CREATE TABLE security_settings (
 	id SERIAL NOT NULL,
 	enable_otp BOOLEAN DEFAULT 'false' NOT NULL,
@@ -215,42 +230,15 @@ CREATE TABLE payment_orders (
 	PRIMARY KEY (id),
 	UNIQUE (provider, provider_order_id),
 	UNIQUE (provider, provider_payment_id),
+	CHECK (amount_paise > 0),
 	CONSTRAINT payment_orders_state_check CHECK (status IN ('initiated', 'pending', 'paid', 'failed', 'expired', 'review')),
 	CONSTRAINT uq_payment_orders_student_request_key UNIQUE (student_id, request_key),
-	CHECK (amount_paise > 0),
 	FOREIGN KEY(student_id) REFERENCES users (id),
 	FOREIGN KEY(course_id) REFERENCES courses (id)
 );
 CREATE INDEX ix_payment_orders_course_id ON payment_orders (course_id);
 CREATE INDEX ix_payment_orders_due ON payment_orders (next_check_at);
 CREATE INDEX ix_payment_orders_student_id ON payment_orders (student_id);
-
-CREATE TABLE payment_webhook_events (
-	id VARCHAR(36) NOT NULL,
-	provider VARCHAR(32) NOT NULL,
-	event_key VARCHAR(128) NOT NULL,
-	provider_order_id VARCHAR(128),
-	status VARCHAR(16) DEFAULT 'received' NOT NULL,
-	attempts INTEGER DEFAULT '0' NOT NULL,
-	next_attempt_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
-	PRIMARY KEY (id),
-	UNIQUE (provider, event_key),
-	CHECK (status IN ('received', 'processed', 'ignored'))
-);
-CREATE INDEX ix_payment_webhooks_due ON payment_webhook_events (next_attempt_at);
-
-CREATE TABLE payment_transitions (
-	id SERIAL NOT NULL,
-	order_id VARCHAR(36) NOT NULL,
-	previous_status VARCHAR(16) NOT NULL,
-	new_status VARCHAR(16) NOT NULL,
-	cause VARCHAR(32) NOT NULL,
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
-	PRIMARY KEY (id),
-	FOREIGN KEY(order_id) REFERENCES payment_orders (id)
-);
-CREATE INDEX ix_payment_transitions_order_id ON payment_transitions (order_id);
 
 CREATE TABLE exam_questions (
 	id SERIAL NOT NULL,
@@ -271,6 +259,18 @@ CREATE TABLE exam_questions (
 	FOREIGN KEY(section_id) REFERENCES exam_sections (id)
 );
 CREATE INDEX ix_exam_questions_section_id ON exam_questions (section_id);
+
+CREATE TABLE payment_transitions (
+	id SERIAL NOT NULL,
+	order_id VARCHAR(36) NOT NULL,
+	previous_status VARCHAR(16) NOT NULL,
+	new_status VARCHAR(16) NOT NULL,
+	cause VARCHAR(32) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(order_id) REFERENCES payment_orders (id)
+);
+CREATE INDEX ix_payment_transitions_order_id ON payment_transitions (order_id);
 
 CREATE TABLE exam_attempts (
 	id SERIAL NOT NULL,
