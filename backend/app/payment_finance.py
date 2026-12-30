@@ -9,6 +9,7 @@ import json
 import logging
 import os
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -209,7 +210,7 @@ def refund_provider_state(order:PaymentOrder,refund:PaymentRefund):
         result=request_json(adapter.base()+"/orders/"+order.provider_order_id+
                             "/refunds/"+refund.merchant_refund_key,headers=adapter.headers())
         if (result.get("refund_id")!=refund.merchant_refund_key or
-            int(round(float(result.get("refund_amount",-1))*100))!=refund.amount_paise):
+            Decimal(str(result.get("refund_amount","-1")))*100!=refund.amount_paise):
             raise HTTPException(502,"Provider refund details mismatch.")
         state=result.get("refund_status")
         return "succeeded" if state=="SUCCESS" else "failed" if state in ("REJECTED","CANCELLED") else "pending"
@@ -327,6 +328,139 @@ def open_support_case(order_id:str,data:SupportInput,student:User=Depends(requir
     audit(db,"support_case_opened",order.id,student.id,{"case_id":case.id})
     db.commit()
     return {"case_id":case.id,"status":case.status}
+
+
+
+class DisputeReport(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    provider_dispute_id:str=Field(min_length=4,max_length=128,pattern=r"^[A-Za-z0-9_-]+$")
+    amount_paise:int=Field(gt=0)
+    note:str=Field(default="",max_length=400)
+
+
+@router.post("/admin/payments/orders/{order_id}/disputes",dependencies=[Depends(verify_origin)])
+def record_dispute(order_id:str,data:DisputeReport,admin:User=Depends(require_admin),
+                   db:Session=Depends(get_db)):
+    """Record a dispute reported in the PSP dashboard, pending independent evidence.
+    This does not revoke access or alter recognized payment revenue.
+    """
+    order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id).with_for_update())
+    if not order or order.status!="paid":
+        raise HTTPException(409,"Disputes require a verified paid order.")
+    if data.amount_paise>order.amount_paise:
+        raise HTTPException(409,"Disputed amount exceeds payment amount.")
+    existing=db.scalar(select(PaymentDispute).where(
+        PaymentDispute.provider==order.provider,
+        PaymentDispute.provider_dispute_id==data.provider_dispute_id))
+    if existing:
+        if existing.payment_order_id!=order.id or existing.amount_paise!=data.amount_paise:
+            raise HTTPException(409,"Conflicting dispute reference.")
+        return {"id":existing.id,"status":existing.status}
+    entry=PaymentDispute(id=str(uuid4()),payment_order_id=order.id,provider=order.provider,
+                         provider_dispute_id=data.provider_dispute_id,amount_paise=data.amount_paise,
+                         status="reported_unverified",evidence_note=data.note,updated_at=utcnow())
+    db.add(entry)
+    audit(db,"dispute_reported",order.id,admin.id,{"dispute_id":entry.id})
+    alert(db,"dispute:"+entry.id,"Dispute requires provider investigation: "+order.id[:12],"critical")
+    db.commit()
+    return {"id":entry.id,"status":entry.status}
+
+
+class SettlementReport(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    provider:str=Field(min_length=2,max_length=32)
+    external_reference:str=Field(min_length=4,max_length=128)
+    entry_type:str=Field(pattern="^(payment|refund|adjustment)$")
+    payment_order_id:str|None=Field(default=None,max_length=36)
+    gross_paise:int
+    fee_paise:int=Field(ge=0)
+    tax_paise:int=Field(ge=0)
+    net_paise:int
+    settlement_reference:str|None=Field(default=None,max_length=128)
+
+
+@router.post("/admin/payments/settlements",dependencies=[Depends(verify_origin)])
+def register_settlement_report(data:SettlementReport,admin:User=Depends(require_admin),
+                               db:Session=Depends(get_db)):
+    """Operator-entered settlement evidence is explicitly UNVERIFIED.
+    Never write financial journal postings from a claimed bank settlement.
+    """
+    if data.provider not in PROVIDERS:
+        raise HTTPException(422,"Unsupported provider.")
+    if data.net_paise!=data.gross_paise-data.fee_paise-data.tax_paise:
+        raise HTTPException(422,"Settlement amount does not balance.")
+    if data.payment_order_id:
+        order=db.get(PaymentOrder,data.payment_order_id)
+        if not order or order.provider!=data.provider:
+            raise HTTPException(409,"Order/provider mismatch.")
+        if data.entry_type=="payment" and (order.status!="paid" or data.gross_paise!=order.amount_paise):
+            raise HTTPException(409,"Settlement does not match verified payment.")
+    existing=db.scalar(select(SettlementEntry).where(
+        SettlementEntry.provider==data.provider,
+        SettlementEntry.external_reference==data.external_reference,
+        SettlementEntry.entry_type==data.entry_type))
+    if existing:
+        return {"id":existing.id,"status":existing.review_status}
+    entry=SettlementEntry(id=str(uuid4()),provider=data.provider,
+        external_reference=data.external_reference,entry_type=data.entry_type,
+        payment_order_id=data.payment_order_id,gross_paise=data.gross_paise,
+        fee_paise=data.fee_paise,tax_paise=data.tax_paise,net_paise=data.net_paise,
+        settlement_reference=data.settlement_reference,review_status="unverified")
+    db.add(entry)
+    audit(db,"settlement_reported",data.payment_order_id,admin.id,{"entry_id":entry.id})
+    db.commit()
+    return {"id":entry.id,"status":entry.review_status}
+
+
+@router.get("/admin/payments/outbox")
+def read_payment_outbox(admin:User=Depends(require_admin),db:Session=Depends(get_db)):
+    rows=list(db.scalars(select(PaymentOutbox).order_by(
+        PaymentOutbox.created_at.desc()).limit(100)))
+    return [{"id":x.id,"topic":x.topic,"status":x.status,"created_at":x.created_at.isoformat()}
+            for x in rows]
+
+
+@router.get("/admin/payments/support")
+def list_payment_support(admin:User=Depends(require_admin),db:Session=Depends(get_db)):
+    cases=list(db.scalars(select(PaymentSupportCase).order_by(
+        PaymentSupportCase.created_at.desc()).limit(100)))
+    return [{"id":x.id,"payment_order_id":x.payment_order_id,
+             "status":x.status,"description":x.description} for x in cases]
+
+
+class SupportResolution(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    status:str=Field(pattern="^(open|investigating|resolved)$")
+
+
+@router.put("/admin/payments/support/{case_id}",dependencies=[Depends(verify_origin)])
+def update_payment_support(case_id:str,data:SupportResolution,
+                           admin:User=Depends(require_admin),db:Session=Depends(get_db)):
+    case=db.scalar(select(PaymentSupportCase).where(
+        PaymentSupportCase.id==case_id).with_for_update())
+    if not case:
+        raise HTTPException(404,"Support case not found.")
+    if case.status!=data.status:
+        before=case.status
+        case.status=data.status
+        audit(db,"support_status_change",case.payment_order_id,admin.id,
+              {"case_id":case.id,"old":before,"new":case.status})
+        db.commit()
+    return {"id":case.id,"status":case.status}
+
+
+@router.post("/admin/payments/alerts/{alert_id}/acknowledge",dependencies=[Depends(verify_origin)])
+def acknowledge_payment_alert(alert_id:str,admin:User=Depends(require_admin),
+                              db:Session=Depends(get_db)):
+    record=db.scalar(select(PaymentAlert).where(PaymentAlert.id==alert_id).with_for_update())
+    if not record:
+        raise HTTPException(404,"Alert not found.")
+    if record.status=="open":
+        record.status="acknowledged"
+        record.resolved_at=utcnow()
+        audit(db,"alert_acknowledged",actor_id=admin.id,details={"alert_id":record.id})
+        db.commit()
+    return {"id":record.id,"status":record.status}
 
 
 def run_finance_checks(db:Session):
