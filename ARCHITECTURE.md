@@ -146,3 +146,14 @@ Migration 0009_course_presentation adds course_presentations and course_covers (
 Razorpay uses its Orders API, Standard Checkout, HMAC checkout/webhook signatures and payment fetch verification requiring **captured** status and matching amount/order/currency. Cashfree uses its Orders API and hosted SDK, HMAC-signed webhooks and Get Order verification requiring **PAID** status and matching amount/currency. Both adapters consult credentials in Railway environment variables. A successful provider API verification atomically marks the order paid and inserts the course `Enrollment` granting access to member paid exams. The selected provider is stored per order, so later configuration changes cannot change the verifier used for an earlier order. Existing paid enrollment remains valid if checkout is later disabled.
 
 Enabling payments is gated on all required credentials and explicit admin action; no merchant secrets are accepted from the browser. Operator setup, test-mode and transaction verification are needed before any live commercial use.
+
+
+## Phase 1 payment reliability
+
+Revision `0011_payment_reliability` extends payment_orders with `request_key`, `next_check_at`, `attempt_count` and `updated_at`. It extends the state CHECK and adds `payment_webhook_events` (deduplicated signed inbox) and `payment_transitions` (append-only state changes). The original settings and purchase data are preserved.
+
+Checkout requests use the `Idempotency-Key` HTTP header, scoped to an authenticated student, validated by a database unique constraint. The browser retains the key across requests; new key requests are blocked while any prior order for that student and course is unresolved. Provider creation never blindly retries on timeout: Razorpay recovery looks up merchant receipt; Cashfree recovery uses its merchant order ID. Unresolved orders enter a `review` state, not `failed`.
+
+Webhooks are verified against the raw payload and enqueued before 2xx acknowledgement; event deduplication uses Razorpay event ID or authenticated Cashfree payload hash. A periodic worker in the FastAPI application processes due events and payment orders, using PostgreSQL row claims (`SELECT ... FOR UPDATE SKIP LOCKED`) and bounded exponential backoff with jitter. Provider verification is performed against the previously selected provider for each order. Successful verification atomically commits `paid`, the student entitlement and its audit transition. Unknown states remain eligible for future reconciliation; no automatic re-charge or unsafe time-based closure.
+
+Administrative endpoints `GET /admin/payments/orders` and `POST /admin/payments/orders/{id}/reconcile` allow controlled observation and read-only provider reconciliation, not manual financial override. Normal student reconciliation continues even when the global payment enable flag is OFF. Provider failure/review cases require operational supervision.
