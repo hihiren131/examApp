@@ -42,6 +42,13 @@ CREATE TABLE exam_types (
 	UNIQUE (name)
 );
 
+CREATE TABLE payment_settings (
+	id SERIAL NOT NULL,
+	is_payment_enabled BOOLEAN DEFAULT 'false' NOT NULL,
+	provider VARCHAR(32) DEFAULT 'razorpay' NOT NULL,
+	PRIMARY KEY (id)
+);
+
 CREATE TABLE security_settings (
 	id SERIAL NOT NULL,
 	enable_otp BOOLEAN DEFAULT 'false' NOT NULL,
@@ -190,6 +197,28 @@ CREATE TABLE exam_sections (
 CREATE INDEX ix_exam_sections_exam_id ON exam_sections (exam_id);
 CREATE INDEX ix_exam_sections_subject_id ON exam_sections (subject_id);
 
+CREATE TABLE payment_orders (
+	id VARCHAR(36) NOT NULL,
+	student_id INTEGER NOT NULL,
+	course_id INTEGER NOT NULL,
+	provider VARCHAR(32) NOT NULL,
+	provider_order_id VARCHAR(128),
+	provider_payment_id VARCHAR(128),
+	amount_paise INTEGER NOT NULL,
+	currency VARCHAR(3) DEFAULT 'INR' NOT NULL,
+	status VARCHAR(16) DEFAULT 'initiated' NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (provider, provider_order_id),
+	UNIQUE (provider, provider_payment_id),
+	CHECK (amount_paise > 0),
+	CHECK (status IN ('initiated', 'pending', 'paid')),
+	FOREIGN KEY(student_id) REFERENCES users (id),
+	FOREIGN KEY(course_id) REFERENCES courses (id)
+);
+CREATE INDEX ix_payment_orders_course_id ON payment_orders (course_id);
+CREATE INDEX ix_payment_orders_student_id ON payment_orders (student_id);
+
 CREATE TABLE exam_questions (
 	id SERIAL NOT NULL,
 	section_id INTEGER NOT NULL,
@@ -275,6 +304,9 @@ CREATE TABLE exam_response_selections (
 
 -- Default optional security settings (disabled for testing).
 INSERT INTO security_settings (id, enable_otp, enable_captcha) VALUES (1, false, false);
+
+-- Checkout is disabled until an administrator explicitly enables it.
+INSERT INTO payment_settings (id, is_payment_enabled, provider) VALUES (1, false, 'razorpay');
 
 -- Built-in exam type policies.
 INSERT INTO exam_types (code, name, allows_retakes, requires_access) VALUES ('free', 'Free', true, false);
