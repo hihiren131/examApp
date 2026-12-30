@@ -1,0 +1,95 @@
+"use client";
+import {useState} from "react";
+import {api} from "@/lib/api";
+
+type CheckoutResponse={
+  payment_id:string;provider:string;amount_paise:number;currency:string;
+  checkout:{checkout:string;key_id?:string;order_id?:string;payment_session_id?:string;mode?:string};
+};
+type Status={status:"pending"|"paid";course_id:number};
+type RazorpayInstance={open:()=>void};
+type RazorpayConstructor=new (options:Record<string,unknown>)=>RazorpayInstance;
+type CashfreeInstance={checkout:(options:{paymentSessionId:string;redirectTarget:string})=>Promise<unknown>};
+type CashfreeFactory=(options:{mode:string})=>CashfreeInstance;
+declare global { interface Window { Razorpay?:RazorpayConstructor; Cashfree?:CashfreeFactory } }
+
+function script(src:string):Promise<void>{
+  return new Promise((resolve,reject)=>{
+    const existing=document.querySelector<HTMLScriptElement>('script[src="'+src+'"]');
+    if(existing?.dataset.loaded==="true"){resolve();return;}
+    const tag=existing||document.createElement("script");
+    const ready=()=>{tag.dataset.loaded="true";resolve();};
+    const failed=()=>reject(new Error("Unable to load secure payment checkout."));
+    tag.addEventListener("load",ready,{once:true});
+    tag.addEventListener("error",failed,{once:true});
+    if(!existing){tag.src=src;tag.async=true;document.head.appendChild(tag);}
+  });
+}
+
+export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;onSuccess:()=>Promise<void>}){
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const [pending,setPending]=useState<string|null>(null);
+
+  async function confirm(orderId:string,body:Record<string,string>={}){
+    const result=await api<Status>("/student/payments/"+orderId+"/confirm",{
+      method:"POST",body:JSON.stringify(body)
+    });
+    if(result.status==="paid"){
+      setPending(null);
+      setMessage("Payment verified. Your exam set is unlocked.");
+      await onSuccess();
+    }else{
+      setPending(orderId);
+      setMessage("Payment is not confirmed yet. If you paid, use Check payment status.");
+    }
+  }
+
+  async function pay(){
+    if(busy)return;setBusy(true);setMessage("");
+    try{
+      const result=await api<CheckoutResponse>("/student/payments/courses/"+courseId+"/checkout",{method:"POST"});
+      setPending(result.payment_id);
+      if(result.provider==="razorpay"){
+        await script("https://checkout.razorpay.com/v1/checkout.js");
+        if(!window.Razorpay||!result.checkout.key_id||!result.checkout.order_id)throw new Error("Razorpay checkout is unavailable.");
+        const handler=async (payload:Record<string,string>)=>{
+          setBusy(true);
+          try{
+            await confirm(result.payment_id,{payment_id:payload.razorpay_payment_id,signature:payload.razorpay_signature});
+          }catch(e){setMessage(e instanceof Error?e.message:"Unable to confirm payment. Check payment status.");}
+          finally{setBusy(false);}
+        };
+        new window.Razorpay({
+          key:result.checkout.key_id,amount:result.amount_paise,currency:"INR",
+          order_id:result.checkout.order_id,name:"examApp",description:"Exam set access",
+          handler,modal:{ondismiss:()=>setMessage("Checkout closed. If money was debited, check payment status.")},
+        }).open();
+      }else if(result.provider==="cashfree"){
+        await script("https://sdk.cashfree.com/js/v3/cashfree.js");
+        if(!window.Cashfree||!result.checkout.payment_session_id)throw new Error("Cashfree checkout is unavailable.");
+        await window.Cashfree({mode:result.checkout.mode||"sandbox"}).checkout({
+          paymentSessionId:result.checkout.payment_session_id,redirectTarget:"_modal"
+        });
+        await confirm(result.payment_id);
+      }else{throw new Error("Unsupported payment provider.");}
+    }catch(e){setMessage(e instanceof Error?e.message:"Unable to start checkout.");}
+    finally{setBusy(false);}
+  }
+
+  async function check(){
+    if(!pending||busy)return;setBusy(true);setMessage("");
+    try{await confirm(pending);}
+    catch(e){setMessage(e instanceof Error?e.message:"Unable to verify payment right now.");}
+    finally{setBusy(false);}
+  }
+
+  return <div className="payment-checkout">
+    <button className="catalogue-solid" type="button" disabled={busy} onClick={()=>void pay()}>
+      {busy?"Processing…":"Pay securely & unlock"}
+    </button>
+    {pending&&<button className="secondary" type="button" disabled={busy} onClick={()=>void check()}>Check payment status</button>}
+    {message&&<p className="catalogue-note" role="status">{message}</p>}
+    <p className="sub">Access is granted only after the payment provider confirms successful payment. Never pay twice for a pending order.</p>
+  </div>;
+}
