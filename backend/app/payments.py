@@ -246,6 +246,11 @@ def checkout(course_id:int,student:User=Depends(require_student),db:Session=Depe
         raise HTTPException(404,"Paid exam set not found.")
     if db.get(Enrollment,(course_id,student.id)):
         raise HTTPException(409,"Already enrolled in this exam set.")
+    pending=db.scalar(select(PaymentOrder).where(
+        PaymentOrder.course_id==course_id, PaymentOrder.student_id==student.id,
+        PaymentOrder.status=="pending").order_by(PaymentOrder.created_at.desc()).limit(1))
+    if pending:
+        raise HTTPException(409,"A payment is already pending. Check its status before attempting another payment.")
     promo=db.get(CoursePresentation,course_id)
     amount=(promo.sale_price_paise or promo.price_paise) if promo else None
     if not amount or amount<100:
@@ -293,6 +298,14 @@ def confirm(order_id:str,data:Confirm,student:User=Depends(require_student),db:S
     if order.status=="initiated":raise HTTPException(409,"Payment order is not ready.")
     success=grant_if_paid(db,order,PROVIDERS[order.provider],data.model_dump(exclude_none=True) if data.payment_id else None)
     return {"status":"paid" if success else "pending","course_id":order.course_id}
+
+
+@router.get("/student/payments/courses/{course_id}/latest")
+def latest_payment(course_id:int,student:User=Depends(require_student),db:Session=Depends(get_db)):
+    order=db.scalar(select(PaymentOrder).where(
+        PaymentOrder.course_id==course_id,PaymentOrder.student_id==student.id,
+        PaymentOrder.status=="pending").order_by(PaymentOrder.created_at.desc()).limit(1))
+    return {"payment_id":order.id,"status":order.status} if order else {"payment_id":None,"status":None}
 
 
 @router.get("/student/payments/{order_id}")
