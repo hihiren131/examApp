@@ -6,7 +6,8 @@ type CheckoutResponse={
   payment_id:string;provider:string;amount_paise:number;currency:string;
   checkout:{checkout:string;key_id?:string;order_id?:string;payment_session_id?:string;mode?:string};
 };
-type Status={status:"pending"|"paid";course_id:number};
+type PaymentState="initiated"|"pending"|"review"|"paid"|"failed"|"expired";
+type Status={status:PaymentState;course_id:number};
 type RazorpayInstance={open:()=>void};
 type RazorpayConstructor=new (options:Record<string,unknown>)=>RazorpayInstance;
 type CashfreeInstance={checkout:(options:{paymentSessionId:string;redirectTarget:string})=>Promise<unknown>};
@@ -26,18 +27,33 @@ function script(src:string):Promise<void>{
   });
 }
 
+function storedRequestKey(courseId:number){
+  const key="examapp.payment.request."+courseId;
+  try {
+    let value=window.sessionStorage.getItem(key);
+    if(!value){value=crypto.randomUUID();window.sessionStorage.setItem(key,value);}
+    return value;
+  } catch { return crypto.randomUUID(); }
+}
+function clearRequestKey(courseId:number){
+  try {window.sessionStorage.removeItem("examapp.payment.request."+courseId);} catch {}
+}
+
 export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;onSuccess:()=>Promise<void>}){
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [pending,setPending]=useState<string|null>(null);
+  const [paymentState,setPaymentState]=useState<PaymentState|null>(null);
   const [loadingPending,setLoadingPending]=useState(true);
   const [lookupFailed,setLookupFailed]=useState(false);
   useEffect(()=>{
     let active=true;
-    setLoadingPending(true);setLookupFailed(false);
-    void api<{payment_id:string|null;status:string|null}>("/student/payments/courses/"+courseId+"/latest")
-      .then(result=>{if(active){setPending(result.payment_id);if(result.payment_id)
-        setMessage("A previous payment is pending. Check its status before retrying.");}})
+    setLoadingPending(true);setLookupFailed(false);setPending(null);setPaymentState(null);
+    void api<{payment_id:string|null;status:PaymentState|null}>("/student/payments/courses/"+courseId+"/latest")
+      .then(result=>{if(active){
+        setPending(result.payment_id);setPaymentState(result.status);
+        if(result.payment_id)setMessage("An earlier payment is being verified. Do not pay again.");
+      }})
       .catch(()=>{if(active){setLookupFailed(true);setMessage("Could not check your previous payment. Refresh before purchasing.");}})
       .finally(()=>{if(active)setLoadingPending(false);});
     return ()=>{active=false;};
@@ -47,13 +63,19 @@ export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;on
     const result=await api<Status>("/student/payments/"+orderId+"/confirm",{
       method:"POST",body:JSON.stringify(body)
     });
+    setPaymentState(result.status);
     if(result.status==="paid"){
+      clearRequestKey(courseId);
       setPending(null);
       setMessage("Payment verified. Your exam set is unlocked.");
       await onSuccess();
+    }else if(result.status==="expired"||result.status==="failed"){
+      clearRequestKey(courseId);
+      setPending(null);
+      setMessage("The provider confirmed this order has ended. You can start a new checkout.");
     }else{
       setPending(orderId);
-      setMessage("Payment is not confirmed yet. If you paid, use Check payment status.");
+      setMessage("Your payment is being verified. You can check again; please do not pay twice.");
     }
   }
 
@@ -67,7 +89,9 @@ export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;on
       if(settings.provider==="razorpay")await script("https://checkout.razorpay.com/v1/checkout.js");
       else if(settings.provider==="cashfree")await script("https://sdk.cashfree.com/js/v3/cashfree.js");
       else throw new Error("Payment provider is not configured.");
-      const result=await api<CheckoutResponse>("/student/payments/courses/"+courseId+"/checkout",{method:"POST"});
+      const result=await api<CheckoutResponse>("/student/payments/courses/"+courseId+"/checkout",{
+        method:"POST",headers:{"Idempotency-Key":storedRequestKey(courseId)}
+      });
       setPending(result.payment_id);
       if(result.provider==="razorpay"){
         await script("https://checkout.razorpay.com/v1/checkout.js");
@@ -92,20 +116,36 @@ export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;on
         });
         await confirm(result.payment_id);
       }else{throw new Error("Unsupported payment provider.");}
-    }catch(e){setMessage(e instanceof Error?e.message:"Unable to start checkout.");}
+    }catch(e){
+      setMessage(e instanceof Error?e.message:"Unable to start checkout.");
+      // A lost provider response could still have created an order. Never
+      // offer another charge before asking our own server about it.
+      try{
+        const result=await api<{payment_id:string|null;status:PaymentState|null}>("/student/payments/courses/"+courseId+"/latest");
+        setPending(result.payment_id);setPaymentState(result.status);
+      }catch{setLookupFailed(true);}
+    }
     finally{setBusy(false);}
   }
 
   async function check(){
     if(!pending||busy)return;setBusy(true);setMessage("");
-    try{await confirm(pending);}
+    try{
+      if(paymentState==="initiated"){
+        const state=await api<Status>("/student/payments/"+pending+"/confirm",{method:"POST",body:"{}"});
+        setPaymentState(state.status);
+        if(state.status==="paid"){clearRequestKey(courseId);setPending(null);await onSuccess();}
+        else if(state.status==="failed"||state.status==="expired"){clearRequestKey(courseId);setPending(null);}
+        else setMessage("Provider confirmation is still pending; the server will retry automatically.");
+      }else await confirm(pending);
+    }
     catch(e){setMessage(e instanceof Error?e.message:"Unable to verify payment right now.");}
     finally{setBusy(false);}
   }
 
   return <div className="payment-checkout">
     <button className="catalogue-solid" type="button" disabled={busy||loadingPending||lookupFailed||!!pending} onClick={()=>void pay()}>
-      {loadingPending?"Checking payment history…":busy?"Processing…":pending?"Payment awaiting confirmation":"Pay securely & unlock"}
+      {loadingPending?"Checking payment history…":busy?"Processing…":pending?"Payment awaiting verification":"Pay securely & unlock"}
     </button>
     {pending&&<button className="secondary" type="button" disabled={busy} onClick={()=>void check()}>Check payment status</button>}
     {message&&<p className="catalogue-note" role="status">{message}</p>}
