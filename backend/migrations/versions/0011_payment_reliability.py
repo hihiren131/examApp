@@ -34,6 +34,7 @@ def upgrade():
                 batch.add_column(sa.Column("next_check_at", sa.DateTime(timezone=True), nullable=True))
             if "updated_at" not in columns:
                 batch.add_column(sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()))
+            batch.create_unique_constraint("uq_payment_orders_student_request_key", ["student_id", "request_key"])
     elif dialect != "sqlite":
         for c in inspector.get_check_constraints("payment_orders"):
             if "status" in (c.get("sqltext") or "").lower():
@@ -51,8 +52,9 @@ def upgrade():
     current_uniques = {c["name"] for c in sa.inspect(bind).get_unique_constraints("payment_orders")}
     if dialect != "sqlite" and "uq_payment_orders_student_request_key" not in current_uniques:
         op.create_unique_constraint("uq_payment_orders_student_request_key", "payment_orders", ["student_id", "request_key"])
-    elif dialect == "sqlite" and "uq_payment_orders_student_request_key" not in current_indexes and "uq_payment_orders_student_request_key" not in current_uniques:
-        op.create_index("uq_payment_orders_student_request_key", "payment_orders", ["student_id", "request_key"], unique=True)
+    elif dialect == "sqlite" and "uq_payment_orders_student_request_key" not in current_uniques:
+        with op.batch_alter_table("payment_orders", recreate="always") as batch:
+            batch.create_unique_constraint("uq_payment_orders_student_request_key", ["student_id", "request_key"])
     if "ix_payment_orders_due" not in current_indexes:
         op.create_index("ix_payment_orders_due", "payment_orders", ["next_check_at"])
     if not sa.inspect(bind).has_table("payment_webhook_events"):
