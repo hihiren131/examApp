@@ -113,3 +113,8 @@ Exam categories, subject catalogues, exam sets and previous papers initially sho
 - Signed provider webhooks and authenticated student confirmation reconcile orders into an auditable payment ledger; a purchase creates a single course enrollment and unlocks its paid exams without exposing answer keys.
 - Disabling checkout stops new purchases but must not revoke previous purchases or prevent already-paid orders being reconciled.
 - Refund, dispute, receipt/tax and reconciliation workflows require additional product policy and operator review before commercial launch.
+
+
+### Phase 1 payment acceptance requirements implemented
+
+A student checkout attempt must carry a stable idempotency key; the database enforces uniqueness and checkout must not issue a second provider create after uncertainty. Payments must progress through validated states and record each change. Signed webhooks are stored before acknowledgement with duplicate detection, while workers must handle out-of-order events by querying the provider and preserving monotonic paid state. A dedicated worker must retry safe verification with bounded exponential backoff/jitter, claim work using database locks, and recover orders without replaying unsafe payment-creation operations. Student access must be granted only as part of an atomic successful payment transition. Uncertain transactions are flagged for review and new charge attempts are blocked until provider evidence resolves them. Administrators may inspect recent orders and initiate a safe verification recheck, but cannot override provider-confirmed payment status.
