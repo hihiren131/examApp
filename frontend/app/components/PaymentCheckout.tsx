@@ -60,6 +60,13 @@ export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;on
   async function pay(){
     if(busy||loadingPending||lookupFailed||pending)return;setBusy(true);setMessage("");
     try{
+      // Load the gateway SDK before creating a chargeable order. If the script
+      // is blocked, no pending order should be left behind.
+      const settings=await api<{is_payment_enabled:boolean;provider:string|null}>("/payments/settings");
+      if(!settings.is_payment_enabled)throw new Error("Payments are currently disabled.");
+      if(settings.provider==="razorpay")await script("https://checkout.razorpay.com/v1/checkout.js");
+      else if(settings.provider==="cashfree")await script("https://sdk.cashfree.com/js/v3/cashfree.js");
+      else throw new Error("Payment provider is not configured.");
       const result=await api<CheckoutResponse>("/student/payments/courses/"+courseId+"/checkout",{method:"POST"});
       setPending(result.payment_id);
       if(result.provider==="razorpay"){
