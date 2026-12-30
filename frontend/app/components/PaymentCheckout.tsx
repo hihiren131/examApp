@@ -31,13 +31,14 @@ export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;on
   const [message,setMessage]=useState("");
   const [pending,setPending]=useState<string|null>(null);
   const [loadingPending,setLoadingPending]=useState(true);
+  const [lookupFailed,setLookupFailed]=useState(false);
   useEffect(()=>{
     let active=true;
-    setLoadingPending(true);
+    setLoadingPending(true);setLookupFailed(false);
     void api<{payment_id:string|null;status:string|null}>("/student/payments/courses/"+courseId+"/latest")
       .then(result=>{if(active){setPending(result.payment_id);if(result.payment_id)
         setMessage("A previous payment is pending. Check its status before retrying.");}})
-      .catch(()=>{if(active)setMessage("Could not check your previous payment. Refresh before purchasing.");})
+      .catch(()=>{if(active){setLookupFailed(true);setMessage("Could not check your previous payment. Refresh before purchasing.");}})
       .finally(()=>{if(active)setLoadingPending(false);});
     return ()=>{active=false;};
   },[courseId]);
@@ -57,7 +58,7 @@ export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;on
   }
 
   async function pay(){
-    if(busy||loadingPending||pending)return;setBusy(true);setMessage("");
+    if(busy||loadingPending||lookupFailed||pending)return;setBusy(true);setMessage("");
     try{
       const result=await api<CheckoutResponse>("/student/payments/courses/"+courseId+"/checkout",{method:"POST"});
       setPending(result.payment_id);
@@ -96,7 +97,7 @@ export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;on
   }
 
   return <div className="payment-checkout">
-    <button className="catalogue-solid" type="button" disabled={busy||loadingPending||!!pending} onClick={()=>void pay()}>
+    <button className="catalogue-solid" type="button" disabled={busy||loadingPending||lookupFailed||!!pending} onClick={()=>void pay()}>
       {loadingPending?"Checking payment history…":busy?"Processing…":pending?"Payment awaiting confirmation":"Pay securely & unlock"}
     </button>
     {pending&&<button className="secondary" type="button" disabled={busy} onClick={()=>void check()}>Check payment status</button>}
