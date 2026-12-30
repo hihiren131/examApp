@@ -70,6 +70,10 @@ with TestClient(app) as admin,TestClient(app) as student:
             except ValueError:pass
             else:raise AssertionError("Unbalanced entries were allowed")
 
+    journals=admin.get("/admin/payments/journals")
+    assert journals.status_code==200,journals.text
+    assert journals.json()[0]["balanced"] is True
+    assert student.get("/admin/payments/journals").status_code==403
     assert student.get("/admin/payments/finance").status_code==403
     assert student.post(f"/admin/payments/orders/{oid}/refunds",json={
         "amount_paise":5000,"provider_refund_id":"rf_123","reference":"refund_1234",
@@ -81,6 +85,8 @@ with TestClient(app) as admin,TestClient(app) as student:
     assert refund.status_code==200,refund.text
     rid=refund.json()["id"]
     assert admin.post(f"/admin/payments/orders/{oid}/refunds",json=refund_payload).json()["id"]==rid
+    assert admin.post(f"/admin/payments/orders/{oid}/refunds",json={
+        **refund_payload,"amount_paise":10000}).status_code==409
     assert admin.post(f"/admin/payments/orders/{oid}/refunds",json={
         "amount_paise":20000,"provider_refund_id":"rf_other","reference":"refund_other",
         "reason":"Duplicate excess refund"}).status_code==409
@@ -116,6 +122,8 @@ with TestClient(app) as admin,TestClient(app) as student:
     assert saved.status_code==200,saved.text
     assert saved.json()["status"]=="unverified"
     assert admin.post("/admin/payments/settlements",json=settlement).json()["id"]==saved.json()["id"]
+    assert admin.post("/admin/payments/settlements",json={
+        **settlement,"fee_paise":100,"net_paise":19864}).status_code==409
 
     support=student.post(f"/student/payments/{oid}/support",json={
         "description":"Paid but checkout page was closed before returning."})
