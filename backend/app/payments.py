@@ -357,9 +357,14 @@ def admin_reconcile_payment(order_id:str,admin:User=Depends(require_admin),
     order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id).with_for_update())
     if not order:
         raise HTTPException(404,"Payment order not found.")
+    original_status=order.status
     if order.status in ("initiated","pending","review"):
         reconcile_one(db,order)
         db.refresh(order)
+    from .payment_finance import audit
+    audit(db,"admin_reconciliation_requested",order.id,admin.id,{
+        "before":original_status,"after":order.status})
+    db.commit()
     return {"id":order.id,"status":order.status}
 
 
@@ -369,8 +374,18 @@ def update_settings(data:SettingsUpdate, admin:User=Depends(require_admin),db:Se
     if data.is_payment_enabled and not PROVIDERS[data.provider].ready():
         raise HTTPException(409,"Configure provider credentials before enabling payments.")
     settings=config(db)
+    previous_enabled=settings.is_payment_enabled
+    previous_provider=settings.provider
     settings.provider=data.provider
     settings.is_payment_enabled=data.is_payment_enabled
+    if previous_enabled!=data.is_payment_enabled or previous_provider!=data.provider:
+        from .payment_finance import audit
+        audit(db,"payment_settings_changed",actor_id=admin.id,details={
+            "previous_enabled":previous_enabled,
+            "is_payment_enabled":data.is_payment_enabled,
+            "previous_provider":previous_provider,
+            "provider":data.provider
+        })
     db.commit()
     return admin_settings(admin,db)
 
