@@ -338,6 +338,29 @@ class SupportInput(BaseModel):
     description:str=Field(min_length=12,max_length=500)
 
 
+@router.get("/student/finance/history")
+def student_payment_history(student:User=Depends(require_student),db:Session=Depends(get_db)):
+    orders=list(db.scalars(select(PaymentOrder).where(
+        PaymentOrder.student_id==student.id).order_by(
+        PaymentOrder.created_at.desc()).limit(100)))
+    result=[]
+    for order in orders:
+        refunds=list(db.scalars(select(PaymentRefund).where(
+            PaymentRefund.payment_order_id==order.id)))
+        cases=list(db.scalars(select(PaymentSupportCase).where(
+            PaymentSupportCase.payment_order_id==order.id,
+            PaymentSupportCase.student_id==student.id)))
+        result.append({
+            "id":order.id,"course_id":order.course_id,"provider":order.provider,
+            "status":order.status,"amount_paise":order.amount_paise,
+            "created_at":order.created_at.isoformat() if order.created_at else None,
+            "refunds":[{"id":x.id,"amount_paise":x.amount_paise,"status":x.status}
+                       for x in refunds],
+            "support_cases":[{"id":x.id,"status":x.status} for x in cases],
+        })
+    return result
+
+
 @router.post("/student/payments/{order_id}/support",dependencies=[Depends(verify_origin)])
 def open_support_case(order_id:str,data:SupportInput,student:User=Depends(require_student),db:Session=Depends(get_db)):
     order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id,
