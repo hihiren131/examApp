@@ -479,10 +479,11 @@ def delete_user(user_id: int, admin: User = Depends(require_admin),
         raise HTTPException(409, "This account has related records and cannot be deleted.")
 
 
-from . import exams, authoring, security, catalogue, payments
+from . import exams, authoring, security, catalogue, payments, payment_finance
 app.include_router(security.router)
 app.include_router(exams.router)
 app.include_router(authoring.router)
 
 app.include_router(catalogue.router)
 app.include_router(payments.router)
+app.include_router(payment_finance.router)
