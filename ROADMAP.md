@@ -66,3 +66,8 @@ Agree requirements and acceptance criteria; update models/migrations/API/UI and 
 
 - Validate both provider adapters against merchant sandbox accounts and webhooks; run a controlled real transaction after compliance review.
 - Add operational support: payment retries, refunds/chargebacks, provider-dashboard reconciliation, receipts/invoices/GST policy and payment failure telemetry before commercial rollout.
+
+
+### Phase 1 handoff and remaining real-money activation gates
+
+Phase 1 infrastructure is implemented. **Not yet completed:** end-to-end verification with merchant Razorpay/Cashfree sandbox accounts, timed network partitions, distributed stress/load testing with multiple Railway containers, actual bank capture/refund evidence, independent settlement reconciliation and merchant-operational signoff. Prioritize staging sandbox certification before enabling real checkout. A `review` state is deliberately non-retryable while provider payment status is uncertain; it requires operator investigation rather than automatic second charge. Refunds, double-entry ledger and post-payment financial operations remain Phase 2.
