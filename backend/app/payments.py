@@ -1,0 +1,314 @@
+"""Provider-agnostic checkout for paid exam sets. Never trust browser payment status."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+from datetime import datetime
+from decimal import Decimal
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request as HttpRequest, urlopen
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Mapped, Session, mapped_column
+
+from .main import Base, User, get_db, require_admin, verify_origin
+from .exams import require_student
+from .catalogue import Course, CoursePresentation, Enrollment
+
+
+class PaymentSettings(Base):
+    __tablename__ = "payment_settings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    is_payment_enabled: Mapped[bool] = mapped_column(Boolean, server_default="false", nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), server_default="razorpay", nullable=False)
+
+
+class PaymentOrder(Base):
+    __tablename__ = "payment_orders"
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_order_id"),
+        UniqueConstraint("provider", "provider_payment_id"),
+        CheckConstraint("amount_paise > 0"),
+        CheckConstraint("status IN ('initiated', 'pending', 'paid')"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    provider_order_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    provider_payment_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), server_default="INR")
+    status: Mapped[str] = mapped_column(String(16), server_default="initiated")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+def config(db: Session):
+    row = db.get(PaymentSettings, 1)
+    if row is None:
+        raise HTTPException(503, "Payment configuration unavailable.")
+    return row
+
+
+def require_env(*names):
+    values = [os.getenv(n, "").strip() for n in names]
+    if not all(values):
+        raise HTTPException(503, "Selected payment provider is not configured.")
+    return values
+
+
+def request_json(url: str, method="GET", body=None, headers=None):
+    """Only call fixed provider API hosts; secrets remain on the backend."""
+    data = json.dumps(body).encode() if body is not None else None
+    req = HttpRequest(url, data=data, method=method,
+                      headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        with urlopen(req, timeout=12) as response:
+            return json.load(response)
+    except (HTTPError, URLError, TimeoutError, ValueError):
+        raise HTTPException(502, "Payment provider is unavailable. Please retry or contact support.") from None
+
+
+class Provider:
+    code: str
+
+    def ready(self): raise NotImplementedError
+    def create_order(self, order: PaymentOrder, student: User): raise NotImplementedError
+    def verify(self, order: PaymentOrder, payload: dict | None): raise NotImplementedError
+    def webhook(self, raw: bytes, headers): raise NotImplementedError
+
+
+class Razorpay(Provider):
+    code = "razorpay"
+
+    def ready(self):
+        return bool(os.getenv("RAZORPAY_KEY_ID") and os.getenv("RAZORPAY_KEY_SECRET")
+                    and os.getenv("RAZORPAY_WEBHOOK_SECRET"))
+
+    def auth(self):
+        key, secret = require_env("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET")
+        return {"Authorization": "Basic " + base64.b64encode(f"{key}:{secret}".encode()).decode()}
+
+    def create_order(self, order, student):
+        key, = require_env("RAZORPAY_KEY_ID")
+        result = request_json("https://api.razorpay.com/v1/orders", "POST",
+                              {"amount": order.amount_paise, "currency": "INR",
+                               "receipt": order.id, "payment_capture": 1},
+                              self.auth())
+        if (not isinstance(result.get("id"), str) or
+            result.get("amount") != order.amount_paise or result.get("currency") != "INR"):
+            raise HTTPException(502, "Invalid payment provider order response.")
+        return result["id"], {"checkout": "razorpay", "key_id": key, "order_id": result["id"]}
+
+    def verify(self, order, payload):
+        if payload:
+            payment_id = payload.get("payment_id", "")
+            signature = payload.get("signature", "")
+            if not isinstance(payment_id, str) or not isinstance(signature, str) or len(payment_id)>128:
+                raise HTTPException(400, "Invalid payment confirmation.")
+            secret, = require_env("RAZORPAY_KEY_SECRET")
+            digest = hmac.new(secret.encode(), (order.provider_order_id+"|"+payment_id).encode(), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(digest, signature):
+                raise HTTPException(400, "Payment signature verification failed.")
+            result = request_json("https://api.razorpay.com/v1/payments/"+quote(payment_id, safe=""),headers=self.auth())
+            return (result.get("id")==payment_id and result.get("order_id")==order.provider_order_id and
+                    result.get("status")=="captured" and result.get("captured") is True and
+                    result.get("currency")=="INR" and result.get("amount")==order.amount_paise,
+                    payment_id)
+        # Webhook/polling fallback: confirm the *captured* payment on the provider.
+        result=request_json("https://api.razorpay.com/v1/orders/"+quote(order.provider_order_id,safe="")+"/payments", headers=self.auth())
+        for item in result.get("items", []):
+            if (item.get("order_id")==order.provider_order_id and item.get("status")=="captured"
+                    and item.get("captured") is True and item.get("amount")==order.amount_paise
+                    and item.get("currency")=="INR"):
+                return True, item.get("id")
+        return False, None
+
+    def webhook(self, raw, headers):
+        secret, = require_env("RAZORPAY_WEBHOOK_SECRET")
+        given = headers.get("x-razorpay-signature", "")
+        digest = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(digest, given):
+            raise HTTPException(400, "Invalid webhook signature.")
+        event=json.loads(raw)
+        pay=event.get("payload",{}).get("payment",{}).get("entity",{})
+        return (pay.get("order_id") if event.get("event") in ("payment.captured","order.paid") else None)
+
+
+class Cashfree(Provider):
+    code = "cashfree"
+
+    def base(self):
+        return "https://sandbox.cashfree.com/pg" if os.getenv("CASHFREE_ENV", "sandbox")=="sandbox" else "https://api.cashfree.com/pg"
+
+    def headers(self):
+        client, secret=require_env("CASHFREE_CLIENT_ID", "CASHFREE_CLIENT_SECRET")
+        return {"x-client-id":client,"x-client-secret":secret,"x-api-version":"2025-01-01"}
+
+    def ready(self):
+        return bool(os.getenv("CASHFREE_CLIENT_ID") and os.getenv("CASHFREE_CLIENT_SECRET"))
+
+    def create_order(self, order, student):
+        result=request_json(self.base()+"/orders", "POST", {
+            "order_id":order.id, "order_amount":float(Decimal(order.amount_paise)/100),
+            "order_currency":"INR", "customer_details":{"customer_id":str(student.id),
+            "customer_email":student.email, "customer_phone":student.phone or "9999999999"}
+        },self.headers())
+        if result.get("order_id")!=order.id or not isinstance(result.get("payment_session_id"),str):
+            raise HTTPException(502, "Invalid payment provider order response.")
+        return order.id, {"checkout":"cashfree","payment_session_id":result["payment_session_id"],
+                          "mode":"sandbox" if os.getenv("CASHFREE_ENV","sandbox")=="sandbox" else "production"}
+
+    def verify(self, order, payload):
+        result=request_json(self.base()+"/orders/"+quote(order.provider_order_id,safe=""), headers=self.headers())
+        paid=(result.get("order_id")==order.provider_order_id and result.get("order_status")=="PAID"
+              and result.get("order_currency")=="INR" and
+              Decimal(str(result.get("order_amount","-1")))*100==order.amount_paise)
+        return paid, order.provider_order_id if paid else None
+
+    def webhook(self, raw, headers):
+        secret,=require_env("CASHFREE_CLIENT_SECRET")
+        timestamp=headers.get("x-webhook-timestamp","")
+        given=headers.get("x-webhook-signature","")
+        if not timestamp.isdigit() or abs(int(datetime.now().timestamp())-int(timestamp))>300:
+            raise HTTPException(400, "Invalid webhook timestamp.")
+        digest=base64.b64encode(hmac.new(secret.encode(), timestamp.encode()+raw, hashlib.sha256).digest()).decode()
+        if not hmac.compare_digest(digest,given):
+            raise HTTPException(400, "Invalid webhook signature.")
+        event=json.loads(raw)
+        if event.get("type")!="PAYMENT_SUCCESS_WEBHOOK":
+            return None
+        return event.get("data",{}).get("order",{}).get("order_id")
+
+
+PROVIDERS = {p.code:p for p in (Razorpay(),Cashfree())}
+router = APIRouter(tags=["Payments"])
+
+
+class SettingsUpdate(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    is_payment_enabled: bool
+    provider: str = Field(min_length=1,max_length=32)
+
+
+@router.get("/payments/settings")
+def public_settings(db:Session=Depends(get_db)):
+    settings=config(db)
+    provider=PROVIDERS.get(settings.provider)
+    ready=bool(provider and provider.ready())
+    return {"is_payment_enabled":settings.is_payment_enabled and ready,
+            "provider":settings.provider if ready else None}
+
+
+@router.get("/admin/payments/settings")
+def admin_settings(admin:User=Depends(require_admin),db:Session=Depends(get_db)):
+    settings=config(db)
+    return {"is_payment_enabled":settings.is_payment_enabled,"provider":settings.provider,
+            "providers":[{"code":k,"name":k.title(),"configured":v.ready()} for k,v in PROVIDERS.items()]}
+
+
+@router.put("/admin/payments/settings",dependencies=[Depends(verify_origin)])
+def update_settings(data:SettingsUpdate, admin:User=Depends(require_admin),db:Session=Depends(get_db)):
+    if data.provider not in PROVIDERS:raise HTTPException(422,"Unsupported payment provider.")
+    if data.is_payment_enabled and not PROVIDERS[data.provider].ready():
+        raise HTTPException(409,"Configure provider credentials before enabling payments.")
+    settings=config(db)
+    settings.provider=data.provider
+    settings.is_payment_enabled=data.is_payment_enabled
+    db.commit()
+    return admin_settings(admin,db)
+
+
+def payment_enabled(db):
+    settings=config(db)
+    provider=PROVIDERS.get(settings.provider)
+    if not settings.is_payment_enabled or not provider or not provider.ready():
+        raise HTTPException(403,"Payments are currently unavailable.")
+    return provider
+
+
+@router.post("/student/payments/courses/{course_id}/checkout",dependencies=[Depends(verify_origin)])
+def checkout(course_id:int,student:User=Depends(require_student),db:Session=Depends(get_db)):
+    provider=payment_enabled(db)
+    # Lock student to serialize duplicate purchase attempts.
+    db.execute(select(User.id).where(User.id==student.id).with_for_update()).scalar_one()
+    course=db.scalar(select(Course).where(Course.id==course_id,Course.published.is_(True)))
+    if not course or course.access_type!="paid":
+        raise HTTPException(404,"Paid exam set not found.")
+    if db.get(Enrollment,(course_id,student.id)):
+        raise HTTPException(409,"Already enrolled in this exam set.")
+    promo=db.get(CoursePresentation,course_id)
+    amount=(promo.sale_price_paise or promo.price_paise) if promo else None
+    if not amount or amount<100:
+        raise HTTPException(409,"Exam set does not have a valid checkout price (minimum ₹1).")
+    order=PaymentOrder(id=str(uuid4()),student_id=student.id,course_id=course_id,provider=provider.code,
+                       amount_paise=amount,currency="INR",status="initiated")
+    db.add(order)
+    db.commit()
+    try:
+        provider_id,checkout_data=provider.create_order(order,student)
+    except HTTPException:
+        # The order record remains for audit/reconciliation.
+        raise
+    order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order.id).with_for_update())
+    order.provider_order_id=provider_id
+    order.status="pending"
+    db.commit()
+    return {"payment_id":order.id,"provider":provider.code,"amount_paise":order.amount_paise,
+            "currency":"INR","checkout":checkout_data}
+
+
+def grant_if_paid(db,order,provider,payload=None):
+    if order.status=="paid":return True
+    success,payment_id=provider.verify(order,payload)
+    if not success:return False
+    # Apply a single entitlement, atomically with the verified payment transition.
+    if not db.get(Enrollment,(order.course_id,order.student_id)):
+        db.add(Enrollment(course_id=order.course_id,student_id=order.student_id))
+    order.provider_payment_id=payment_id
+    order.status="paid"
+    db.commit()
+    return True
+
+
+class Confirm(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    payment_id: str | None = Field(default=None,max_length=128)
+    signature: str | None = Field(default=None,max_length=256)
+
+
+@router.post("/student/payments/{order_id}/confirm",dependencies=[Depends(verify_origin)])
+def confirm(order_id:str,data:Confirm,student:User=Depends(require_student),db:Session=Depends(get_db)):
+    order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id,PaymentOrder.student_id==student.id).with_for_update())
+    if not order:raise HTTPException(404,"Payment not found.")
+    if order.status=="initiated":raise HTTPException(409,"Payment order is not ready.")
+    success=grant_if_paid(db,order,PROVIDERS[order.provider],data.model_dump(exclude_none=True) if data.payment_id else None)
+    return {"status":"paid" if success else "pending","course_id":order.course_id}
+
+
+@router.get("/student/payments/{order_id}")
+def status(order_id:str,student:User=Depends(require_student),db:Session=Depends(get_db)):
+    order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id,PaymentOrder.student_id==student.id))
+    if not order:raise HTTPException(404,"Payment not found.")
+    return {"status":order.status,"course_id":order.course_id}
+
+
+@router.post("/payments/webhooks/{provider_code}")
+async def webhook(provider_code:str,request:Request,db:Session=Depends(get_db)):
+    provider=PROVIDERS.get(provider_code)
+    if not provider:raise HTTPException(404,"Provider not found.")
+    raw=await request.body()
+    if len(raw)>256_000:raise HTTPException(413,"Webhook payload too large.")
+    try:provider_order_id=provider.webhook(raw,request.headers)
+    except (ValueError,TypeError):raise HTTPException(400,"Malformed webhook.") from None
+    if not provider_order_id:return {"ok":True}
+    order=db.scalar(select(PaymentOrder).where(PaymentOrder.provider==provider_code,
+        PaymentOrder.provider_order_id==provider_order_id).with_for_update())
+    if order and order.status=="pending":grant_if_paid(db,order,provider)
+    return {"ok":True}
