@@ -340,6 +340,29 @@ def admin_settings(admin:User=Depends(require_admin),db:Session=Depends(get_db))
             "providers":[{"code":k,"name":k.title(),"configured":v.ready()} for k,v in PROVIDERS.items()]}
 
 
+@router.get("/admin/payments/orders")
+def admin_payment_orders(admin:User=Depends(require_admin),db:Session=Depends(get_db)):
+    rows=db.execute(select(PaymentOrder,User.email).join(User,PaymentOrder.student_id==User.id)
+        .order_by(PaymentOrder.created_at.desc()).limit(50)).all()
+    return [{"id":o.id,"course_id":o.course_id,"student_email":email,
+             "provider":o.provider,"status":o.status,"amount_paise":o.amount_paise,
+             "attempt_count":o.attempt_count,
+             "created_at":o.created_at.isoformat() if o.created_at else None}
+            for o,email in rows]
+
+
+@router.post("/admin/payments/orders/{order_id}/reconcile",dependencies=[Depends(verify_origin)])
+def admin_reconcile_payment(order_id:str,admin:User=Depends(require_admin),
+                            db:Session=Depends(get_db)):
+    order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id).with_for_update())
+    if not order:
+        raise HTTPException(404,"Payment order not found.")
+    if order.status in ("initiated","pending","review"):
+        reconcile_one(db,order)
+        db.refresh(order)
+    return {"id":order.id,"status":order.status}
+
+
 @router.put("/admin/payments/settings",dependencies=[Depends(verify_origin)])
 def update_settings(data:SettingsUpdate, admin:User=Depends(require_admin),db:Session=Depends(get_db)):
     if data.provider not in PROVIDERS:raise HTTPException(422,"Unsupported payment provider.")
