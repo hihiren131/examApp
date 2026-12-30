@@ -593,3 +593,8 @@ Phase 2 introduces an operator-facing **Financial operations** section beneath A
 New tables are installed with additive Alembic revision `0012_finance_controls`. No merchant keys, transactions, or prior payment data are overwritten.
 
 **Still needed before real-money activation:** successful provider sandbox integration and failure/restart tests; verified bank reconciliation ingestion, real settlement fee/chargeback posting policies, refund dispute workflow signoff, external alert delivery/monitoring and commercial/accounting compliance. Keep `is_payment_enabled=false` until those are verified.
+
+
+### Student purchase and support history
+
+Students can open **My payments** on the Student dashboard to see their own payment attempts and recorded refund statuses and open payment support cases for completed or pending orders. The list is scoped to their login; admin and other students cannot fetch another student's payment history. Refund amounts and statuses reflect provider-confirmed records, not a promise of settlement timing. Admin → Financial operations → Ledger provides read-only balanced debit/credit postings (up to the latest 100 journals).
