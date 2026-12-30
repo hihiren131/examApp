@@ -460,7 +460,8 @@ def student_catalogue(student: User = Depends(require_student), db: Session = De
     data = snapshot(db)
     from .exams import purchased_exam_access
     for exam in data["exams"]:
-        exam["access_granted"] = not exam["requires_access"] or purchased_exam_access(db, student.id, exam["id"])
+        if exam["requires_access"]:
+            exam["access_granted"] = purchased_exam_access(db, student.id, exam["id"])
     data["enrolled_ids"] = list(db.scalars(select(Enrollment.course_id).where(Enrollment.student_id == student.id)))
     data["completed_exam_ids"] = list(db.scalars(select(ExamAttempt.exam_id).where(
         ExamAttempt.student_id == student.id, ExamAttempt.status.in_(["submitted", "expired"])).distinct()))
