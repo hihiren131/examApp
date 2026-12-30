@@ -533,3 +533,27 @@ The **Create User** button opens the account form in a dialog; no creation field
 ### List-first authoring views
 
 Admin/teacher catalogues open into their respective **lists**. Select **Create Category**, **Add Subject**, **Create Exam Set**, or **Add Previous Paper** to open a dedicated editor view; select Edit next to an existing item to work with the same form. Cancel/Back returns to the list without saving. After a successful Save, the list refreshes. Nothing in the initial list view creates an item until explicitly submitted.
+
+
+## Payment gateway setup (initial test-mode rollout)
+
+**New checkout is OFF by default.** Admin → **Payment settings** contains an `is_payment_enabled` switch and a provider dropdown. You can switch between the two implemented adapters, **Razorpay** and **Cashfree**, without editing code. The server does not store payment keys in the database. Any new, unsupported provider still needs an adapter implementing the common order/verification/webhook contract.
+
+1. On the Railway **exam-backend** service, configure **one provider's** test credentials as environment variables:
+   - **Razorpay:** `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`. Enable automatic payment capture for that account.
+   - **Cashfree:** `CASHFREE_CLIENT_ID`, `CASHFREE_CLIENT_SECRET`, `CASHFREE_ENV=sandbox` (change to `production` only after testing and merchant onboarding). Cashfree checkout requires a valid student contact phone.
+2. Register a webhook URL on the provider dashboard, replacing the hostname if necessary:
+   - Razorpay: `https://exam-frontend-production-612c1095.up.railway.app/api/payments/webhooks/razorpay` and events **payment.captured** and **order.paid**.
+   - Cashfree: `https://exam-frontend-production-612c1095.up.railway.app/api/payments/webhooks/cashfree` and the **PAYMENT_SUCCESS_WEBHOOK** event.
+   Use the gateway's appropriate test or production environment and do not expose webhook signing secrets.
+3. In Admin → Payment settings, select the provider and enable `is_payment_enabled`. If required keys are absent, the backend refuses to enable checkout.
+4. Create a published, **paid** exam set with at least one exam and an original price of at least ₹1; optional discount price is used at checkout. In a separate student account, click **Pay securely & unlock**. Test successful, failed, closed, delayed and duplicated callback flows; verify that only provider-confirmed paid orders grant course enrollment, and paid exams unlock.
+5. Keep checkout disabled until merchant KYC/onboarding, bank settlement, authorized domain, refunds/cancellations, chargebacks, GST/invoice policies, monitoring and a tested backup/reconciliation procedure are ready.
+
+### Security and operations
+
+- Payment amounts are calculated on the backend in INR **paise**; the browser cannot choose price or provider credentials. The order stores a pricing snapshot, linked student/course and selected provider.
+- A browser callback is **not** proof of payment. Razorpay checkout signatures are validated with HMAC and actual captured payment amount/currency/order is fetched from Razorpay. Cashfree payment status and amount are fetched from Cashfree. Webhook HMACs are checked against the raw body, then the provider API is queried before fulfillment.
+- Purchase records are retained if the payment flag is disabled. Never set secrets in GitHub or share them in chat.
+- If provider verification is delayed after checkout, the student can use **Check payment status**. Do not pay twice for an unsettled order. For any charge that appears in the provider dashboard but not in examApp, reconcile before attempting another payment.
+- Live money movement has **not** been verified by the automated mock-provider tests. Perform sandbox and limited live end-to-end tests before production use.
