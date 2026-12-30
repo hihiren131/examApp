@@ -8,6 +8,7 @@ import hmac
 import json
 import logging
 import os
+from urllib.parse import quote
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
@@ -198,7 +199,7 @@ def refund_provider_state(order:PaymentOrder,refund:PaymentRefund):
     if isinstance(adapter,Razorpay):
         if not refund.provider_refund_id:
             return None
-        result=request_json("https://api.razorpay.com/v1/refunds/"+__import__("urllib.parse",fromlist=["quote"]).quote(refund.provider_refund_id,safe=""),
+        result=request_json("https://api.razorpay.com/v1/refunds/"+quote(refund.provider_refund_id,safe=""),
                             headers=adapter.auth())
         if (result.get("id")!=refund.provider_refund_id or
             result.get("payment_id")!=order.provider_payment_id or
