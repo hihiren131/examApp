@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const roots = new Set(["auth", "admin", "staff", "student", "health", "ready", "catalogue"]);
+const roots = new Set(["auth", "admin", "staff", "student", "health", "ready", "catalogue", "payments"]);
 
 function jsonError(status: number, detail: string) {
   return Response.json({ detail }, { status, headers: { "Cache-Control": "no-store" } });
@@ -28,7 +28,7 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     // Forward just the headers the API needs. Never trust forwarded hosts or
     // substitute the browser's Origin; FastAPI verifies it for mutations.
     const headers = new Headers();
-    for (const name of ["cookie", "origin", "content-type", "accept"]) {
+    for (const name of ["cookie", "origin", "content-type", "accept", "x-razorpay-signature", "x-webhook-signature", "x-webhook-timestamp"]) {
       const value = request.headers.get(name);
       if (value !== null) headers.set(name, value);
     }
