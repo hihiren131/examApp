@@ -42,6 +42,30 @@ CREATE TABLE exam_types (
 	UNIQUE (name)
 );
 
+CREATE TABLE payment_alerts (
+	id VARCHAR(36) NOT NULL,
+	alert_key VARCHAR(140) NOT NULL,
+	severity VARCHAR(12) NOT NULL,
+	message VARCHAR(300) NOT NULL,
+	status VARCHAR(16) DEFAULT 'open' NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	resolved_at TIMESTAMP WITH TIME ZONE,
+	PRIMARY KEY (id),
+	UNIQUE (alert_key)
+);
+
+CREATE TABLE payment_outbox (
+	id VARCHAR(36) NOT NULL,
+	event_key VARCHAR(140) NOT NULL,
+	topic VARCHAR(50) NOT NULL,
+	payload JSON NOT NULL,
+	status VARCHAR(16) DEFAULT 'pending' NOT NULL,
+	attempts INTEGER DEFAULT '0' NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (event_key)
+);
+
 CREATE TABLE payment_settings (
 	id SERIAL NOT NULL,
 	is_payment_enabled BOOLEAN DEFAULT 'false' NOT NULL,
@@ -260,6 +284,82 @@ CREATE TABLE exam_questions (
 );
 CREATE INDEX ix_exam_questions_section_id ON exam_questions (section_id);
 
+CREATE TABLE finance_journals (
+	id VARCHAR(36) NOT NULL,
+	source_type VARCHAR(24) NOT NULL,
+	source_id VARCHAR(128) NOT NULL,
+	payment_order_id VARCHAR(36) NOT NULL,
+	description VARCHAR(160) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (source_type, source_id),
+	FOREIGN KEY(payment_order_id) REFERENCES payment_orders (id)
+);
+CREATE INDEX ix_finance_journals_payment_order_id ON finance_journals (payment_order_id);
+
+CREATE TABLE payment_audit (
+	id SERIAL NOT NULL,
+	payment_order_id VARCHAR(36),
+	actor_id INTEGER,
+	action VARCHAR(64) NOT NULL,
+	details JSON NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(payment_order_id) REFERENCES payment_orders (id),
+	FOREIGN KEY(actor_id) REFERENCES users (id)
+);
+CREATE INDEX ix_payment_audit_payment_order_id ON payment_audit (payment_order_id);
+
+CREATE TABLE payment_disputes (
+	id VARCHAR(36) NOT NULL,
+	payment_order_id VARCHAR(36) NOT NULL,
+	provider VARCHAR(32) NOT NULL,
+	provider_dispute_id VARCHAR(128) NOT NULL,
+	status VARCHAR(30) NOT NULL,
+	amount_paise INTEGER NOT NULL,
+	evidence_note VARCHAR(400) NOT NULL,
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (provider, provider_dispute_id),
+	FOREIGN KEY(payment_order_id) REFERENCES payment_orders (id)
+);
+CREATE INDEX ix_payment_disputes_payment_order_id ON payment_disputes (payment_order_id);
+
+CREATE TABLE payment_refunds (
+	id VARCHAR(36) NOT NULL,
+	payment_order_id VARCHAR(36) NOT NULL,
+	provider VARCHAR(32) NOT NULL,
+	provider_refund_id VARCHAR(128),
+	merchant_refund_key VARCHAR(80) NOT NULL,
+	amount_paise INTEGER NOT NULL,
+	status VARCHAR(16) DEFAULT 'requested' NOT NULL,
+	reason VARCHAR(300) NOT NULL,
+	actor_id INTEGER,
+	checked_at TIMESTAMP WITH TIME ZONE,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (provider, provider_refund_id),
+	UNIQUE (payment_order_id, merchant_refund_key),
+	CHECK (amount_paise > 0),
+	CHECK (status IN ('requested','pending','succeeded','failed','review')),
+	FOREIGN KEY(payment_order_id) REFERENCES payment_orders (id),
+	FOREIGN KEY(actor_id) REFERENCES users (id)
+);
+CREATE INDEX ix_payment_refunds_payment_order_id ON payment_refunds (payment_order_id);
+
+CREATE TABLE payment_support_cases (
+	id VARCHAR(36) NOT NULL,
+	payment_order_id VARCHAR(36) NOT NULL,
+	student_id INTEGER NOT NULL,
+	description VARCHAR(500) NOT NULL,
+	status VARCHAR(16) DEFAULT 'open' NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(payment_order_id) REFERENCES payment_orders (id),
+	FOREIGN KEY(student_id) REFERENCES users (id)
+);
+CREATE INDEX ix_payment_support_cases_payment_order_id ON payment_support_cases (payment_order_id);
+
 CREATE TABLE payment_transitions (
 	id SERIAL NOT NULL,
 	order_id VARCHAR(36) NOT NULL,
@@ -271,6 +371,24 @@ CREATE TABLE payment_transitions (
 	FOREIGN KEY(order_id) REFERENCES payment_orders (id)
 );
 CREATE INDEX ix_payment_transitions_order_id ON payment_transitions (order_id);
+
+CREATE TABLE settlement_entries (
+	id VARCHAR(36) NOT NULL,
+	provider VARCHAR(32) NOT NULL,
+	external_reference VARCHAR(128) NOT NULL,
+	entry_type VARCHAR(20) NOT NULL,
+	payment_order_id VARCHAR(36),
+	gross_paise INTEGER NOT NULL,
+	fee_paise INTEGER NOT NULL,
+	tax_paise INTEGER NOT NULL,
+	net_paise INTEGER NOT NULL,
+	settlement_reference VARCHAR(128),
+	review_status VARCHAR(16) DEFAULT 'unmatched' NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (provider, external_reference, entry_type),
+	FOREIGN KEY(payment_order_id) REFERENCES payment_orders (id)
+);
 
 CREATE TABLE exam_attempts (
 	id SERIAL NOT NULL,
@@ -310,6 +428,19 @@ CREATE TABLE exam_question_options (
 	FOREIGN KEY(question_id) REFERENCES exam_questions (id)
 );
 CREATE INDEX ix_exam_question_options_question_id ON exam_question_options (question_id);
+
+CREATE TABLE finance_postings (
+	id SERIAL NOT NULL,
+	journal_id VARCHAR(36) NOT NULL,
+	account VARCHAR(48) NOT NULL,
+	side VARCHAR(8) NOT NULL,
+	amount_paise INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	CHECK (amount_paise > 0),
+	CHECK (side IN ('debit', 'credit')),
+	FOREIGN KEY(journal_id) REFERENCES finance_journals (id)
+);
+CREATE INDEX ix_finance_postings_journal_id ON finance_postings (journal_id);
 
 CREATE TABLE exam_responses (
 	id SERIAL NOT NULL,
