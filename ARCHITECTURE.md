@@ -168,3 +168,6 @@ Administrative endpoints `GET /admin/payments/orders` and `POST /admin/payments/
 Admin API routes: `GET /admin/payments/finance`, `POST /admin/payments/orders/{id}/refunds`, `POST /admin/payments/refunds/{id}/verify`, `POST /admin/payments/orders/{id}/disputes`, `POST /admin/payments/settlements`, `GET /admin/payments/orders/{id}/audit`, `GET /admin/payments/outbox`, `GET /admin/payments/support`, `PUT /admin/payments/support/{id}`, `POST /admin/payments/alerts/{id}/acknowledge`. Student-owned support: `POST /student/payments/{id}/support`.
 
 The outbox is currently a durable event producer with an inspection UI, not a completed external notification delivery service. Settlement records have arithmetic and identity checks but are not bank-settlement confirmations. Subsequent work must add external reconciliation, balance reconciliation against PSP/bank reports, and notification delivery before real-money certification.
+
+
+The student-only `GET /student/finance/history` endpoint returns each authenticated student's payment order, refund statuses and support case summaries. `GET /admin/payments/journals` provides read-only journal and posting details, including a debit=credit check; neither endpoint exposes PSP secrets or raw banking identifiers.
