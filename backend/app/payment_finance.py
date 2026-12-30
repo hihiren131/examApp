@@ -304,6 +304,25 @@ def finance_overview(admin:User=Depends(require_admin),db:Session=Depends(get_db
     }
 
 
+@router.get("/admin/payments/journals")
+def financial_journals(admin:User=Depends(require_admin),db:Session=Depends(get_db)):
+    journals=list(db.scalars(select(FinanceJournal).order_by(
+        FinanceJournal.created_at.desc()).limit(100)))
+    result=[]
+    for journal in journals:
+        lines=list(db.scalars(select(FinancePosting).where(
+            FinancePosting.journal_id==journal.id).order_by(FinancePosting.id)))
+        debit=sum(x.amount_paise for x in lines if x.side=="debit")
+        credit=sum(x.amount_paise for x in lines if x.side=="credit")
+        result.append({"id":journal.id,"order_id":journal.payment_order_id,
+                       "source_type":journal.source_type,"source_id":journal.source_id,
+                       "description":journal.description,"debit_paise":debit,
+                       "credit_paise":credit,"balanced":debit==credit and debit>0,
+                       "postings":[{"account":x.account,"side":x.side,"amount_paise":x.amount_paise}
+                                   for x in lines]})
+    return result
+
+
 @router.get("/admin/payments/orders/{order_id}/audit")
 def order_audit(order_id:str,admin:User=Depends(require_admin),db:Session=Depends(get_db)):
     if not db.get(PaymentOrder,order_id):
