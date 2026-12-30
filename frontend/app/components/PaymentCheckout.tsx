@@ -46,6 +46,23 @@ export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;on
   const [paymentState,setPaymentState]=useState<PaymentState|null>(null);
   const [loadingPending,setLoadingPending]=useState(true);
   const [lookupFailed,setLookupFailed]=useState(false);
+  const [supportOpen,setSupportOpen]=useState(false);
+  const [supportText,setSupportText]=useState("");
+  const [supportBusy,setSupportBusy]=useState(false);
+  const [supportNotice,setSupportNotice]=useState("");
+  async function reportIssue(event:React.FormEvent){
+    event.preventDefault();
+    if(!pending||supportBusy)return;
+    setSupportBusy(true);setSupportNotice("");
+    try{
+      await api("/student/payments/"+pending+"/support",{
+        method:"POST",body:JSON.stringify({description:supportText})
+      });
+      setSupportOpen(false);setSupportText("");
+      setSupportNotice("Your payment support request was recorded. Please do not pay again while this order is being checked.");
+    }catch(e){setSupportNotice(e instanceof Error?e.message:"Could not submit payment issue.");}
+    finally{setSupportBusy(false);}
+  }
   useEffect(()=>{
     let active=true;
     setLoadingPending(true);setLookupFailed(false);setPending(null);setPaymentState(null);
@@ -148,6 +165,19 @@ export default function PaymentCheckout({courseId,onSuccess}:{courseId:number;on
       {loadingPending?"Checking payment history…":busy?"Processing…":pending?"Payment awaiting verification":"Pay securely & unlock"}
     </button>
     {pending&&<button className="secondary" type="button" disabled={busy} onClick={()=>void check()}>Check payment status</button>}
+    {pending&&<button className="secondary" type="button" onClick={()=>setSupportOpen(v=>!v)}>
+      {supportOpen?"Close issue form":"Report a payment issue"}
+    </button>}
+    {pending&&supportOpen&&<form className="payment-support-form" onSubmit={reportIssue}>
+      <label htmlFor="payment-support-description">Describe the payment issue</label>
+      <textarea id="payment-support-description" required minLength={12} maxLength={500}
+        value={supportText} onChange={e=>setSupportText(e.target.value)}
+        placeholder="For example, money was debited but exam access is still locked."/>
+      <button className="primary" type="submit" disabled={supportBusy}>
+        {supportBusy?"Submitting…":"Submit support request"}
+      </button>
+    </form>}
+    {supportNotice&&<p className="catalogue-note" role="status">{supportNotice}</p>}
     {message&&<p className="catalogue-note" role="status">{message}</p>}
     <p className="sub">Access is granted only after the payment provider confirms successful payment. Never pay twice for a pending order.</p>
   </div>;
