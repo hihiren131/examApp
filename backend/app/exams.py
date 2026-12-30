@@ -335,6 +335,19 @@ def attempt_state(attempt, db):
     return payload
 
 
+def purchased_exam_access(db: Session, student_id: int, exam_id: int) -> bool:
+    """Only a paid course enrollment with this exam grants premium exam access."""
+    from .catalogue import Course, CourseExam, Enrollment
+    return db.scalar(
+        select(Enrollment.student_id)
+        .join(Course, Course.id == Enrollment.course_id)
+        .join(CourseExam, CourseExam.course_id == Course.id)
+        .where(Enrollment.student_id == student_id, CourseExam.exam_id == exam_id,
+               Course.access_type == "paid")
+        .limit(1)
+    ) is not None
+
+
 @router.get("/exams")
 def list_exams(student: User = Depends(require_student), db: Session = Depends(get_db)):
     result = []
@@ -348,7 +361,9 @@ def list_exams(student: User = Depends(require_student), db: Session = Depends(g
             db.commit()
         if retired_sample(exam.code, current) and not attempts:
             continue
-        result.append(exam_summary(exam, latest, len(attempts), current))
+        summary = exam_summary(exam, latest, len(attempts), current)
+        summary["access_granted"] = not exam.exam_type.requires_access or purchased_exam_access(db, student.id, exam.id)
+        result.append(summary)
     return sorted(result, key=lambda e: e["sample_retired"])
 
 
@@ -388,8 +403,8 @@ def start_exam(exam_id: int, data: StartRequest, student: User = Depends(require
             return attempt_state(previous, db)
     if exam.code == LEGACY_SAMPLE_CODE and retired_sample(exam.code, current_sample_code(db)):
         raise HTTPException(409, "This sample has been replaced. Try the current sample test instead.")
-    if exam.exam_type.requires_access:
-        raise HTTPException(403, "This exam requires access. Purchases and access grants are not available yet.")
+    if exam.exam_type.requires_access and not purchased_exam_access(db, student.id, exam.id):
+        raise HTTPException(403, "Purchase an exam set containing this exam to gain access.")
     if previous and not exam.exam_type.allows_retakes:
         raise HTTPException(409, "This exam allows only one attempt.")
     qs = questions(exam)
