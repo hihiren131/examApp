@@ -248,7 +248,7 @@ def checkout(course_id:int,student:User=Depends(require_student),db:Session=Depe
         raise HTTPException(409,"Already enrolled in this exam set.")
     pending=db.scalar(select(PaymentOrder).where(
         PaymentOrder.course_id==course_id, PaymentOrder.student_id==student.id,
-        PaymentOrder.status=="pending").order_by(PaymentOrder.created_at.desc()).limit(1))
+        PaymentOrder.status.in_(("initiated","pending"))).order_by(PaymentOrder.created_at.desc()).limit(1))
     if pending:
         raise HTTPException(409,"A payment is already pending. Check its status before attempting another payment.")
     promo=db.get(CoursePresentation,course_id)
@@ -295,7 +295,8 @@ class Confirm(BaseModel):
 def confirm(order_id:str,data:Confirm,student:User=Depends(require_student),db:Session=Depends(get_db)):
     order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id,PaymentOrder.student_id==student.id).with_for_update())
     if not order:raise HTTPException(404,"Payment not found.")
-    if order.status=="initiated":raise HTTPException(409,"Payment order is not ready.")
+    if order.status=="initiated" or not order.provider_order_id:
+        raise HTTPException(409,"Payment initialization is not complete. Contact support before retrying.")
     success=grant_if_paid(db,order,PROVIDERS[order.provider],data.model_dump(exclude_none=True) if data.payment_id else None)
     return {"status":"paid" if success else "pending","course_id":order.course_id}
 
@@ -304,7 +305,7 @@ def confirm(order_id:str,data:Confirm,student:User=Depends(require_student),db:S
 def latest_payment(course_id:int,student:User=Depends(require_student),db:Session=Depends(get_db)):
     order=db.scalar(select(PaymentOrder).where(
         PaymentOrder.course_id==course_id,PaymentOrder.student_id==student.id,
-        PaymentOrder.status=="pending").order_by(PaymentOrder.created_at.desc()).limit(1))
+        PaymentOrder.status.in_(("initiated","pending"))).order_by(PaymentOrder.created_at.desc()).limit(1))
     return {"payment_id":order.id,"status":order.status} if order else {"payment_id":None,"status":None}
 
 
