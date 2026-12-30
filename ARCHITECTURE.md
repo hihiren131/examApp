@@ -135,3 +135,14 @@ Migration 0009_course_presentation adds course_presentations and course_covers (
 ### Administrator account maintenance
 
 `GET /admin/users` sorts by role (admin, teacher, student), then email. `PUT /admin/users/{id}` modifies email, username, role and optionally sets a new Argon2 password; it bumps `session_version` to invalidate sessions after material changes. `DELETE /admin/users/{id}` is available to authenticated admins only and refuses self-deletion or deleting users with authored exams, attempts or enrollments, without cascading data loss. Both mutations require origin verification and return HTTP 409 for forbidden business-state transitions.
+
+
+## Provider-neutral payment integration
+
+`backend/app/payments.py` owns the registry of payment adapters (`Razorpay` and `Cashfree`) and two independent tables: `payment_settings` (singleton with `is_payment_enabled=false` and selected `provider`) and `payment_orders` (merchant order, provider order/payment references, student, purchased course, snapshotted INR paise, pending/paid status). The `0010_payments` Alembic revision is additive.
+
+`GET/PUT /admin/payments/settings` is admin-only for updating the flag/provider. `GET /payments/settings` exposes only effective checkout availability and selected provider, never secrets. Students create an order at `POST /student/payments/courses/{id}/checkout`, verify it at `POST /student/payments/{order_id}/confirm`, and query status at `GET /student/payments/{order_id}`. Provider webhooks are received at `POST /payments/webhooks/{provider}` through the same-origin Next.js API gateway. The gateway explicitly forwards only the required signed webhook headers and raw request body.
+
+Razorpay uses its Orders API, Standard Checkout, HMAC checkout/webhook signatures and payment fetch verification requiring **captured** status and matching amount/order/currency. Cashfree uses its Orders API and hosted SDK, HMAC-signed webhooks and Get Order verification requiring **PAID** status and matching amount/currency. Both adapters consult credentials in Railway environment variables. A successful provider API verification atomically marks the order paid and inserts the course `Enrollment` granting access to member paid exams. The selected provider is stored per order, so later configuration changes cannot change the verifier used for an earlier order. Existing paid enrollment remains valid if checkout is later disabled.
+
+Enabling payments is gated on all required credentials and explicit admin action; no merchant secrets are accepted from the browser. Operator setup, test-mode and transaction verification are needed before any live commercial use.
