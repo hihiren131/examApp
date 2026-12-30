@@ -486,8 +486,143 @@ async def webhook(provider_code:str,request:Request,db:Session=Depends(get_db)):
     if len(raw)>256_000:raise HTTPException(413,"Webhook payload too large.")
     try:provider_order_id=provider.webhook(raw,request.headers)
     except (ValueError,TypeError):raise HTTPException(400,"Malformed webhook.") from None
-    if not provider_order_id:return {"ok":True}
-    order=db.scalar(select(PaymentOrder).where(PaymentOrder.provider==provider_code,
-        PaymentOrder.provider_order_id==provider_order_id).with_for_update())
-    if order and order.status=="pending":grant_if_paid(db,order,provider)
+    if provider_code=="razorpay":
+        event_id=request.headers.get("x-razorpay-event-id","")
+        if not event_id or len(event_id)>128:
+            raise HTTPException(400,"Missing valid provider event ID.")
+        event_key=event_id
+    else:
+        # Cashfree webhook delivery lacks a universally unique event ID.
+        # An authenticated exact-payload digest is a deterministic inbox key.
+        event_key=hashlib.sha256(raw).hexdigest()
+    if not provider_order_id:
+        # Valid but irrelevant event types do not need further processing.
+        return {"ok":True}
+    if not isinstance(provider_order_id,str) or len(provider_order_id)>128:
+        raise HTTPException(400,"Malformed provider order reference.")
+    event=PaymentWebhookEvent(id=str(uuid4()),provider=provider_code,
+                              event_key=event_key,provider_order_id=provider_order_id,
+                              status="received",next_attempt_at=utcnow())
+    try:
+        # Returning 2xx is safe only after a durable database commit.
+        with db.begin_nested():
+            db.add(event)
+            db.flush()
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # Exact duplicate event was already persisted.
     return {"ok":True}
+
+
+def due_retry(attempts: int):
+    base=min(1800, 15 * 2 ** min(attempts,7))
+    return utcnow()+timedelta(seconds=random.uniform(base*.75,base*1.25))
+
+
+def reconcile_one(db:Session,order:PaymentOrder):
+    if order.status in ("paid","failed","expired"):
+        return
+    provider=PROVIDERS.get(order.provider)
+    if provider is None:
+        # Unknown adapter: do not release or fulfill funds.
+        transition(db,order,"review","provider_missing")
+        reschedule(order)
+        db.commit()
+        return
+    try:
+        if order.status=="initiated":
+            recovered=provider.recover_order(order)
+            if recovered:
+                order.provider_order_id=recovered
+                transition(db,order,"pending","provider_recovered")
+            else:
+                # Ambiguous creation must remain blocked until proven safe.
+                if aware(order.created_at)<utcnow()-timedelta(hours=1):
+                    transition(db,order,"review","provider_unresolved")
+                reschedule(order)
+                db.commit()
+                return
+        if order.status=="review" and not order.provider_order_id:
+            recovered=provider.recover_order(order)
+            if recovered:
+                order.provider_order_id=recovered
+                transition(db,order,"pending","provider_recovered")
+            else:
+                reschedule(order)
+                db.commit()
+                return
+        if grant_if_paid(db,order,provider):
+            return
+        terminal=provider.terminal_state(order)
+        if terminal:
+            transition(db,order,terminal,"provider_terminal")
+            order.next_check_at=None
+        else:
+            if order.status=="pending" and aware(order.created_at)<utcnow()-timedelta(hours=24):
+                transition(db,order,"review","stale_pending")
+            reschedule(order)
+        db.commit()
+    except Exception:
+        db.rollback()
+        log.warning("payment_reconcile_retry order_id=%s provider=%s",order.id,order.provider)
+        with SessionLocal() as retry_db:
+            retry=retry_db.scalar(select(PaymentOrder).where(PaymentOrder.id==order.id).with_for_update())
+            if retry and retry.status in ("initiated","pending","review"):
+                reschedule(retry)
+                retry_db.commit()
+
+
+def reconcile_due(max_items=25):
+    # A background reconciliation tick is transactionally safe across several
+    # Railway containers. The database row lock is the distributed claim.
+    for _ in range(max_items):
+        with SessionLocal() as db:
+            stmt=(select(PaymentWebhookEvent)
+                  .where(PaymentWebhookEvent.status=="received",
+                         PaymentWebhookEvent.next_attempt_at<=utcnow())
+                  .order_by(PaymentWebhookEvent.next_attempt_at,PaymentWebhookEvent.created_at)
+                  .limit(1).with_for_update(skip_locked=True))
+            event=db.scalar(stmt)
+            if event is None:
+                break
+            order=db.scalar(select(PaymentOrder).where(
+                PaymentOrder.provider==event.provider,
+                PaymentOrder.provider_order_id==event.provider_order_id).with_for_update())
+            if order is None:
+                event.attempts+=1
+                event.next_attempt_at=due_retry(event.attempts)
+                db.commit()
+                continue
+            if order.status not in ("paid","failed","expired"):
+                # A valid webhook is only a hint. Re-fetch from the provider.
+                reconcile_one(db,order)
+            if order.status=="paid":
+                event.status="processed"
+            elif order.status in ("failed","expired"):
+                event.status="ignored"
+            else:
+                event.attempts+=1
+                event.next_attempt_at=due_retry(event.attempts)
+            db.commit()
+    for _ in range(max_items):
+        with SessionLocal() as db:
+            stmt=(select(PaymentOrder)
+                  .where(PaymentOrder.status.in_(("initiated","pending","review")),
+                         (PaymentOrder.next_check_at.is_(None) | (PaymentOrder.next_check_at<=utcnow())))
+                  .order_by(PaymentOrder.created_at).limit(1)
+                  .with_for_update(skip_locked=True))
+            order=db.scalar(stmt)
+            if order is None:
+                break
+            reconcile_one(db,order)
+
+
+async def payment_reconciliation_worker():
+    from .database import bounded_int
+    interval=bounded_int("PAYMENT_RECONCILIATION_SECONDS",30,10,600)
+    while True:
+        try:
+            await asyncio.to_thread(reconcile_due)
+        except Exception:
+            log.exception("payment_reconciliation_tick_failed")
+        await asyncio.sleep(interval)
