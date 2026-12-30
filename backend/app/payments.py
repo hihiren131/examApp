@@ -361,7 +361,8 @@ def payment_enabled(db):
 
 
 def checkout_response(order: PaymentOrder):
-    if not order.provider_order_id or order.status not in ("pending", "review"):
+    # A review state is deliberately not payable until reconciliation resolves it.
+    if not order.provider_order_id or order.status != "pending":
         raise HTTPException(409, "Previous payment is being recovered. Check its status.")
     provider = PROVIDERS[order.provider]
     return {"payment_id":order.id, "provider":order.provider,
@@ -457,10 +458,16 @@ class Confirm(BaseModel):
 def confirm(order_id:str,data:Confirm,student:User=Depends(require_student),db:Session=Depends(get_db)):
     order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id,PaymentOrder.student_id==student.id).with_for_update())
     if not order:raise HTTPException(404,"Payment not found.")
-    if order.status=="initiated" or not order.provider_order_id:
-        raise HTTPException(409,"Payment initialization is not complete. Contact support before retrying.")
+    if order.status in ("failed","expired","paid"):
+        return {"status":order.status,"course_id":order.course_id}
+    if order.status=="initiated" or (order.status=="review" and not order.provider_order_id):
+        # Safe, read-only provider recovery. No second external create call.
+        if order.next_check_at is None or aware(order.next_check_at)<=utcnow():
+            reconcile_one(db,order)
+            db.refresh(order)
+        return {"status":order.status,"course_id":order.course_id}
     success=grant_if_paid(db,order,PROVIDERS[order.provider],data.model_dump(exclude_none=True) if data.payment_id else None)
-    return {"status":"paid" if success else "pending","course_id":order.course_id}
+    return {"status":"paid" if success else order.status,"course_id":order.course_id}
 
 
 @router.get("/student/payments/courses/{course_id}/latest")
