@@ -155,10 +155,12 @@ class Cashfree(Provider):
         return bool(os.getenv("CASHFREE_CLIENT_ID") and os.getenv("CASHFREE_CLIENT_SECRET"))
 
     def create_order(self, order, student):
+        if not student.phone:
+            raise HTTPException(409, "Add a verified contact number to your profile before using Cashfree.")
         result=request_json(self.base()+"/orders", "POST", {
             "order_id":order.id, "order_amount":float(Decimal(order.amount_paise)/100),
             "order_currency":"INR", "customer_details":{"customer_id":str(student.id),
-            "customer_email":student.email, "customer_phone":student.phone or "9999999999"}
+            "customer_email":student.email, "customer_phone":student.phone}
         },self.headers())
         if result.get("order_id")!=order.id or not isinstance(result.get("payment_session_id"),str):
             raise HTTPException(502, "Invalid payment provider order response.")
