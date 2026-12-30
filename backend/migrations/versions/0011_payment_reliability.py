@@ -19,7 +19,7 @@ def upgrade():
     dialect = bind.dialect.name
     inspector = sa.inspect(bind)
     columns = {c["name"] for c in inspector.get_columns("payment_orders")}
-    if dialect == "sqlite":
+    if dialect == "sqlite" and not {"request_key", "attempt_count", "next_check_at", "updated_at"}.issubset(columns):
         # Existing SQLite migrations contain unnamed CHECK constraints.
         # Batch reconstruction replaces the legacy status constraint.
         with op.batch_alter_table("payment_orders", recreate="always", table_args=[
@@ -34,7 +34,7 @@ def upgrade():
                 batch.add_column(sa.Column("next_check_at", sa.DateTime(timezone=True), nullable=True))
             if "updated_at" not in columns:
                 batch.add_column(sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()))
-    else:
+    elif dialect != "sqlite":
         for c in inspector.get_check_constraints("payment_orders"):
             if "status" in (c.get("sqltext") or "").lower():
                 op.drop_constraint(c["name"], "payment_orders", type_="check")
@@ -47,11 +47,16 @@ def upgrade():
             op.add_column("payment_orders", sa.Column("next_check_at", sa.DateTime(timezone=True), nullable=True))
         if "updated_at" not in columns:
             op.add_column("payment_orders", sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()))
-    op.create_unique_constraint("uq_payment_orders_student_request_key", "payment_orders", ["student_id", "request_key"]) if dialect != "sqlite" else None
-    if dialect == "sqlite":
+    current_indexes = {i["name"] for i in sa.inspect(bind).get_indexes("payment_orders")}
+    current_uniques = {c["name"] for c in sa.inspect(bind).get_unique_constraints("payment_orders")}
+    if dialect != "sqlite" and "uq_payment_orders_student_request_key" not in current_uniques:
+        op.create_unique_constraint("uq_payment_orders_student_request_key", "payment_orders", ["student_id", "request_key"])
+    elif dialect == "sqlite" and "uq_payment_orders_student_request_key" not in current_indexes and "uq_payment_orders_student_request_key" not in current_uniques:
         op.create_index("uq_payment_orders_student_request_key", "payment_orders", ["student_id", "request_key"], unique=True)
-    op.create_index("ix_payment_orders_due", "payment_orders", ["next_check_at"])
-    op.create_table(
+    if "ix_payment_orders_due" not in current_indexes:
+        op.create_index("ix_payment_orders_due", "payment_orders", ["next_check_at"])
+    if not sa.inspect(bind).has_table("payment_webhook_events"):
+        op.create_table(
         "payment_webhook_events",
         sa.Column("id", sa.String(36), primary_key=True),
         sa.Column("provider", sa.String(32), nullable=False),
@@ -64,8 +69,10 @@ def upgrade():
         sa.UniqueConstraint("provider", "event_key"),
         sa.CheckConstraint("status IN ('received', 'processed', 'ignored')"),
     )
-    op.create_index("ix_payment_webhooks_due", "payment_webhook_events", ["next_attempt_at"])
-    op.create_table(
+    if "ix_payment_webhooks_due" not in {i["name"] for i in sa.inspect(bind).get_indexes("payment_webhook_events")}:
+        op.create_index("ix_payment_webhooks_due", "payment_webhook_events", ["next_attempt_at"])
+    if not sa.inspect(bind).has_table("payment_transitions"):
+        op.create_table(
         "payment_transitions",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("order_id", sa.String(36), sa.ForeignKey("payment_orders.id"), nullable=False),
@@ -74,7 +81,8 @@ def upgrade():
         sa.Column("cause", sa.String(32), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
     )
-    op.create_index("ix_payment_transitions_order_id", "payment_transitions", ["order_id"])
+    if "ix_payment_transitions_order_id" not in {i["name"] for i in sa.inspect(bind).get_indexes("payment_transitions")}:
+        op.create_index("ix_payment_transitions_order_id", "payment_transitions", ["order_id"])
 
 
 def downgrade():
