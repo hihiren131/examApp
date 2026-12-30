@@ -12,7 +12,7 @@ from datetime import timedelta, timezone
 from datetime import datetime
 from decimal import Decimal
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from urllib.request import Request as HttpRequest, urlopen
 from uuid import uuid4
 
@@ -49,8 +49,8 @@ class PaymentOrder(Base):
         UniqueConstraint("provider", "provider_order_id"),
         UniqueConstraint("provider", "provider_payment_id"),
         CheckConstraint("amount_paise > 0"),
-        CheckConstraint("status IN ('initiated', 'pending', 'paid', 'failed', 'expired', 'review')"),
-        UniqueConstraint("student_id", "request_key"),
+        CheckConstraint("status IN ('initiated', 'pending', 'paid', 'failed', 'expired', 'review')", name="payment_orders_state_check"),
+        UniqueConstraint("student_id", "request_key", name="uq_payment_orders_student_request_key"),
         Index("ix_payment_orders_due", "next_check_at"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -155,6 +155,9 @@ class Provider:
     def create_order(self, order: PaymentOrder, student: User): raise NotImplementedError
     def verify(self, order: PaymentOrder, payload: dict | None): raise NotImplementedError
     def webhook(self, raw: bytes, headers): raise NotImplementedError
+    def recover_order(self, order: PaymentOrder): raise NotImplementedError
+    def resume(self, order: PaymentOrder): raise NotImplementedError
+    def terminal_state(self, order: PaymentOrder): return None
 
 
 class Razorpay(Provider):
@@ -178,6 +181,25 @@ class Razorpay(Provider):
             result.get("amount") != order.amount_paise or result.get("currency") != "INR"):
             raise HTTPException(502, "Invalid payment provider order response.")
         return result["id"], {"checkout": "razorpay", "key_id": key, "order_id": result["id"]}
+
+    def recover_order(self, order):
+        # The provider receipt is the merchant order UUID. Do not reissue the
+        # create request after an ambiguous network failure.
+        result = request_json("https://api.razorpay.com/v1/orders?" +
+                              urlencode({"receipt":order.id, "count":10}), headers=self.auth())
+        items = [x for x in result.get("items", []) if x.get("receipt")==order.id
+                 and x.get("amount")==order.amount_paise and x.get("currency")=="INR"]
+        if len(items) != 1:
+            return None
+        return items[0]["id"]
+
+    def resume(self, order):
+        key, = require_env("RAZORPAY_KEY_ID")
+        return {"checkout":"razorpay", "key_id":key, "order_id":order.provider_order_id}
+
+    def terminal_state(self, order):
+        # Razorpay orders can remain payable; no age-only failure inference.
+        return None
 
     def verify(self, order, payload):
         if payload:
@@ -235,11 +257,38 @@ class Cashfree(Provider):
             "order_id":order.id, "order_amount":float(Decimal(order.amount_paise)/100),
             "order_currency":"INR", "customer_details":{"customer_id":str(student.id),
             "customer_email":student.email, "customer_phone":student.phone}
-        },self.headers())
+        },{**self.headers(), "x-idempotency-key":order.id, "x-request-id":order.id})
         if result.get("order_id")!=order.id or not isinstance(result.get("payment_session_id"),str):
             raise HTTPException(502, "Invalid payment provider order response.")
         return order.id, {"checkout":"cashfree","payment_session_id":result["payment_session_id"],
                           "mode":"sandbox" if os.getenv("CASHFREE_ENV","sandbox")=="sandbox" else "production"}
+
+    def recover_order(self, order):
+        # Cashfree order_id was reserved before the outbound request.
+        result=request_json(self.base()+"/orders/"+quote(order.id,safe=""), headers=self.headers())
+        if (result.get("order_id")==order.id and result.get("order_currency")=="INR" and
+            Decimal(str(result.get("order_amount","-1")))*100==order.amount_paise):
+            return order.id
+        return None
+
+    def resume(self, order):
+        result=request_json(self.base()+"/orders/"+quote(order.provider_order_id,safe=""), headers=self.headers())
+        if (result.get("order_id")!=order.provider_order_id or result.get("order_currency")!="INR" or
+            Decimal(str(result.get("order_amount","-1")))*100!=order.amount_paise):
+            raise HTTPException(409,"Order verification failed. Contact support.")
+        token=result.get("payment_session_id")
+        if not token:
+            raise HTTPException(409,"Checkout session unavailable. Check payment status.")
+        return {"checkout":"cashfree","payment_session_id":token,
+                "mode":"sandbox" if os.getenv("CASHFREE_ENV","sandbox")=="sandbox" else "production"}
+
+    def terminal_state(self, order):
+        result=request_json(self.base()+"/orders/"+quote(order.provider_order_id,safe=""),headers=self.headers())
+        if (result.get("order_id")==order.provider_order_id and result.get("order_currency")=="INR" and
+            Decimal(str(result.get("order_amount","-1")))*100==order.amount_paise and
+            result.get("order_status") in ("EXPIRED","TERMINATED")):
+            return "expired"
+        return None
 
     def verify(self, order, payload):
         result=request_json(self.base()+"/orders/"+quote(order.provider_order_id,safe=""), headers=self.headers())
