@@ -19,6 +19,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from .main import Base, User, get_db, require_admin, verify_origin
 from .payments import PaymentOrder, PaymentTransition, PaymentWebhookEvent, PROVIDERS, utcnow, aware, request_json
 from .catalogue import Enrollment
+from .exams import require_student
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["Payment finance"])
@@ -314,8 +315,7 @@ class SupportInput(BaseModel):
 
 
 @router.post("/student/payments/{order_id}/support",dependencies=[Depends(verify_origin)])
-def open_support_case(order_id:str,data:SupportInput,student:User=Depends(__import__(
-        "app.exams",fromlist=["require_student"]).require_student),db:Session=Depends(get_db)):
+def open_support_case(order_id:str,data:SupportInput,student:User=Depends(require_student),db:Session=Depends(get_db)):
     order=db.scalar(select(PaymentOrder).where(PaymentOrder.id==order_id,
                     PaymentOrder.student_id==student.id))
     if not order:
