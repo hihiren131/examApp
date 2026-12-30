@@ -28,7 +28,7 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     // Forward just the headers the API needs. Never trust forwarded hosts or
     // substitute the browser's Origin; FastAPI verifies it for mutations.
     const headers = new Headers();
-    for (const name of ["cookie", "origin", "content-type", "accept", "x-razorpay-signature", "x-webhook-signature", "x-webhook-timestamp"]) {
+    for (const name of ["cookie", "origin", "content-type", "accept", "x-razorpay-signature", "x-webhook-signature", "x-webhook-timestamp", "x-razorpay-event-id", "idempotency-key"]) {
       const value = request.headers.get(name);
       if (value !== null) headers.set(name, value);
     }
