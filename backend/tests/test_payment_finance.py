@@ -125,6 +125,12 @@ with TestClient(app) as admin,TestClient(app) as student:
     assert admin.post("/admin/payments/settlements",json={
         **settlement,"fee_paise":100,"net_paise":19864}).status_code==409
 
+    history=student.get("/student/finance/history")
+    assert history.status_code==200,history.text
+    assert len(history.json())==1 and history.json()[0]["id"]==oid
+    assert history.json()[0]["refunds"][0]["status"]=="succeeded"
+    assert admin.get("/student/finance/history").status_code==403
+
     support=student.post(f"/student/payments/{oid}/support",json={
         "description":"Paid but checkout page was closed before returning."})
     assert support.status_code==200,support.text
