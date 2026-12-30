@@ -60,3 +60,9 @@ Agree requirements and acceptance criteria; update models/migrations/API/UI and 
 
 - [x] Exam set cover, pricing, tags, highlights and catalogue-card preview.
 - [ ] Payment checkout, entitlements, refund rules and object storage migration if image usage grows.
+
+
+### Payment launch work still required
+
+- Validate both provider adapters against merchant sandbox accounts and webhooks; run a controlled real transaction after compliance review.
+- Add operational support: payment retries, refunds/chargebacks, provider-dashboard reconciliation, receipts/invoices/GST policy and payment failure telemetry before commercial rollout.
