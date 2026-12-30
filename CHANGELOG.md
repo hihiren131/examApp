@@ -16,6 +16,11 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Added Phase 2 financial controls: balanced capture and refund journals, provider-verified refund tracking, dispute case records, unverified settlement entries, payment audit history and transactional internal outbox.
+- Added student payment support cases and Admin finance sections for refunds, disputes, settlement evidence, operational alerts, support case handling and outbox inspection.
+- Added non-destructive migration `0012_finance_controls`, an audit-safe refund reconciliation tick and mocked-provider financial accounting tests. Automatic bank settlement confirmation, direct refund initiation, and notification delivery remain outside this release; checkout stays disabled.
+
+
 - Implemented payment reliability Phase 1: idempotent checkout, safe ambiguous-create recovery, enforced payment-state transitions, signed webhook inbox and deduplication, automated background reconciliation with PostgreSQL row claims and bounded backoff/jitter, and atomic paid entitlement.
 - Added Admin payment recovery queue and safe manual verification, migration `0011_payment_reliability`, and duplicate/out-of-order/timeout regression tests. Payments remain OFF by default.
 
