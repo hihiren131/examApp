@@ -102,3 +102,14 @@ The Users list displays Admin, Teacher and Student accounts in that order. User 
 ### On-demand content authoring screens
 
 Exam categories, subject catalogues, exam sets and previous papers initially show their existing lists, not an empty create form. Each has a prominent **Create Category**, **Add Subject**, **Create Exam Set** or **Add Previous Paper** action that opens a dedicated in-section editor view. The same editor is reused for Edit, and Save/Cancel returns to the list. Existing validation, publication rules and server-side authorization remain unchanged.
+
+
+## Payment gateway and premium exam sets
+
+- Administrators can control `is_payment_enabled`, disabled by default, and select one of the integrated payment providers (Razorpay or Cashfree) without redeploying code.
+- A payment option appears for priced, published paid exam sets only if the flag is enabled and the selected provider has credentials configured. Public visitors must sign in before checkout.
+- Payment provider credentials are backend-only environment secrets and never displayed to users or stored in the application database.
+- Orders snapshot the agreed INR amount in paise; the backend must check price, active student identity, published status, provider-reported capture/paid status, and matching order/amount before granting access.
+- Signed provider webhooks and authenticated student confirmation reconcile orders into an auditable payment ledger; a purchase creates a single course enrollment and unlocks its paid exams without exposing answer keys.
+- Disabling checkout stops new purchases but must not revoke previous purchases or prevent already-paid orders being reconciled.
+- Refund, dispute, receipt/tax and reconciliation workflows require additional product policy and operator review before commercial launch.
