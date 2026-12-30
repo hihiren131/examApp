@@ -178,12 +178,16 @@ async def lifespan(app: FastAPI):
     from .seed_demo import seed_demo
     seed_demo(create_if_absent=os.getenv("SEED_DEMO_EXAM", "false").lower() == "true")
     task = asyncio.create_task(exams.deadline_worker())
+    payment_task = asyncio.create_task(payments.payment_reconciliation_worker())
     try:
         yield
     finally:
         task.cancel()
+        payment_task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+        with suppress(asyncio.CancelledError):
+            await payment_task
 
 
 app = FastAPI(title="Role-based Login API", version="2.0.0", lifespan=lifespan)
