@@ -4,6 +4,11 @@ import hashlib
 import hmac
 import json
 import os
+import asyncio
+import logging
+import random
+import re
+from datetime import timedelta, timezone
 from datetime import datetime
 from decimal import Decimal
 from urllib.error import HTTPError, URLError
@@ -13,13 +18,22 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint, func, select
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint, func, select, Index
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from .main import Base, User, get_db, require_admin, verify_origin
+from .main import Base, User, SessionLocal, get_db, require_admin, verify_origin
 from .exams import require_student
 from .catalogue import Course, CoursePresentation, Enrollment
+
+log = logging.getLogger(__name__)
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+def aware(value):
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
 
 
 class PaymentSettings(Base):
@@ -35,7 +49,9 @@ class PaymentOrder(Base):
         UniqueConstraint("provider", "provider_order_id"),
         UniqueConstraint("provider", "provider_payment_id"),
         CheckConstraint("amount_paise > 0"),
-        CheckConstraint("status IN ('initiated', 'pending', 'paid')"),
+        CheckConstraint("status IN ('initiated', 'pending', 'paid', 'failed', 'expired', 'review')"),
+        UniqueConstraint("student_id", "request_key"),
+        Index("ix_payment_orders_due", "next_check_at"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
@@ -46,7 +62,64 @@ class PaymentOrder(Base):
     amount_paise: Mapped[int] = mapped_column(Integer)
     currency: Mapped[str] = mapped_column(String(3), server_default="INR")
     status: Mapped[str] = mapped_column(String(16), server_default="initiated")
+    request_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    next_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaymentWebhookEvent(Base):
+    __tablename__ = "payment_webhook_events"
+    __table_args__ = (UniqueConstraint("provider", "event_key"),
+                      CheckConstraint("status IN ('received', 'processed', 'ignored')"),
+                      Index("ix_payment_webhooks_due", "next_attempt_at"))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    event_key: Mapped[str] = mapped_column(String(128))
+    provider_order_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="received")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class PaymentTransition(Base):
+    __tablename__ = "payment_transitions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("payment_orders.id"), index=True)
+    previous_status: Mapped[str] = mapped_column(String(16))
+    new_status: Mapped[str] = mapped_column(String(16))
+    cause: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+ALLOWED = {
+    "initiated": {"pending", "review", "failed"},
+    "pending": {"paid", "failed", "expired", "review"},
+    "review": {"pending", "paid", "failed", "expired"},
+    "paid": set(), "failed": set(), "expired": set(),
+}
+
+
+def transition(db: Session, order: PaymentOrder, state: str, cause: str):
+    if state == order.status:
+        return
+    if state not in ALLOWED.get(order.status, set()):
+        raise RuntimeError(f"Invalid payment state transition: {order.status} -> {state}")
+    db.add(PaymentTransition(order_id=order.id, previous_status=order.status,
+                             new_status=state, cause=cause))
+    order.status = state
+    order.updated_at = utcnow()
+
+
+def reschedule(order: PaymentOrder):
+    # Bounded exponential backoff with jitter. No automatic re-issue of a charge.
+    order.attempt_count = min(order.attempt_count + 1, 1000)
+    delay = min(1800, 15 * (2 ** min(order.attempt_count, 7)))
+    order.next_check_at = utcnow() + timedelta(seconds=random.uniform(delay * .75, delay * 1.25))
+    order.updated_at = utcnow()
+
 
 
 def config(db: Session):
