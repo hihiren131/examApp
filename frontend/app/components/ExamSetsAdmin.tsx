@@ -103,10 +103,16 @@ export default function ExamSetsAdmin({active}:{active:boolean}){
           {id:"actions",label:"Actions",render:c=><div className="staff-actions"><button className="secondary" disabled={disabled} onClick={()=>edit(c)}>Edit</button><DeleteAction name={c.title} disabled={disabled} onConfirm={()=>void remove(c)} detail="Individual exams will remain. / વ્યક્તિગત પરીક્ષાઓ યથાવત રહેશે."/></div>}
         ]}/>
         </section>
-      </div>:<div className="set-admin-editor-page"><button type="button" className="exam-link" disabled={disabled} onClick={closeEditor}>← All exam sets</button><section className="section-card set-preview"><h2>Catalogue preview</h2><SetCard course={preview} category={category} exams={data.exams}/></section>
-      <section className="section-card"><h2>{locked?"Edit published set presentation":id?"Edit exam set":"Create exam set"}</h2>
+      </div>:<div className="set-admin-editor-page"><button type="button" className="exam-link" disabled={disabled} onClick={closeEditor}>← All exam sets</button><div className="staff-heading"><div><h2>{locked?"Edit published set presentation":id?"Edit exam set":"Create exam set"}</h2><p className="sub">{locked?"Published · visible in the catalogue":"Draft · not visible on the main page until published"}</p></div>
+          <div className="staff-actions">
+            <button type="submit" form="exam-set-editor" className={locked?"primary":"secondary"} disabled={disabled}>{locked?"Save presentation":"Save draft"}</button>
+            {!locked&&<button type="button" className="primary" disabled={disabled||!draft.exam_ids.length||draft.exam_ids.some(eid=>!exam(eid)?.published)} onClick={()=>void save(true)}>Publish set</button>}
+          </div>
+        </div>
+      <section className="section-card set-preview"><h2>Catalogue preview</h2><SetCard course={preview} category={category} exams={data.exams}/></section>
+      <section className="section-card">
         {locked&&<p className="sub">Published membership, category and access type are locked. Promotional details can be edited without changing enrolled students' exams.</p>}
-        <form onSubmit={e=>{e.preventDefault();void save(false);}}>
+        <form id="exam-set-editor" onSubmit={e=>{e.preventDefault();void save(false);}}>
           <label htmlFor="set-title">Set name</label><input id="set-title" required maxLength={200} placeholder="e.g. GPSC Set 1" value={draft.title} disabled={disabled||locked} onChange={e=>setDraft({...draft,title:e.target.value})}/>
           <div className="catalogue-admin-fields">
             <div><label htmlFor="set-category">Exam category</label><select id="set-category" required value={draft.category_id||""} disabled={disabled||locked} onChange={e=>changeCriteria(Number(e.target.value),draft.access_type)}><option value="">Select category</option>{data.categories.filter(c=>c.active||c.id===draft.category_id).map(c=><option key={c.id} value={c.id} disabled={!c.active}>{c.name}{!c.active?" (Archived)":""}</option>)}</select></div>
@@ -127,6 +133,7 @@ export default function ExamSetsAdmin({active}:{active:boolean}){
           {draft.exam_ids.map((eid,i)=><div className="catalogue-admin-row" key={eid}><div><strong>{i+1}. {exam(eid)?.title??"Unavailable exam"}</strong><small>{exam(eid)?.requires_access?"Paid":"Free"} · {exam(eid)?.published?"Published":"Draft"}</small></div>{!locked&&<div className="staff-actions"><button type="button" className="secondary" aria-label={"Move exam "+(i+1)+" up"} disabled={disabled||i===0} onClick={()=>move(i,-1)}>↑</button><button type="button" className="secondary" aria-label={"Move exam "+(i+1)+" down"} disabled={disabled||i===draft.exam_ids.length-1} onClick={()=>move(i,1)}>↓</button><button type="button" className="secondary" disabled={disabled} onClick={()=>setDraft({...draft,exam_ids:draft.exam_ids.filter(x=>x!==eid)})}>Remove</button></div>}</div>)}
           {!locked&&<><label htmlFor="set-search">Find exams to add</label><input id="set-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search exams in selected category" disabled={disabled||!draft.category_id}/>
             <div className="catalogue-available">{data.exams.filter(e=>compatible(e)&&!draft.exam_ids.includes(e.id)&&e.title.toLowerCase().includes(search.toLowerCase())).map(e=><div className="catalogue-admin-row" key={e.id}><div><strong>{e.title}</strong><small>{e.requires_access?"Paid":"Free"} · {e.published?"Published":"Draft"}</small></div><button type="button" className="secondary" disabled={disabled||draft.exam_ids.length>=100} onClick={()=>setDraft({...draft,exam_ids:[...draft.exam_ids,e.id]})}>Add</button></div>)}</div></>}
+          {!locked&&<p className="sub">Save a draft even without included exams. Publish when at least one exam is included and all are published.</p>}
           <div className="staff-actions"><button type="submit" className={locked?"primary":"secondary"} disabled={disabled}>{locked?"Save presentation":"Save draft"}</button>{!locked&&<button type="button" className="primary" disabled={disabled||!draft.exam_ids.length||draft.exam_ids.some(eid=>!exam(eid)?.published)} onClick={()=>void save(true)}>Publish set</button>}</div>
         </form>
       </section></div>}

@@ -22,6 +22,8 @@ from .main import (
     get_db, hash_slots, password_hash, require_admin, verify_origin,
 )
 
+from .audit_trail import record_activity
+
 router = APIRouter()
 log = logging.getLogger("uvicorn.error")
 
@@ -117,6 +119,10 @@ def update_security(data: SettingsUpdate, request: Request,
     if row.enable_otp != data.enable_otp:
         # In-flight challenges cannot be reused after switching modes.
         db.execute(delete(EmailChallenge))
+    if (row.enable_otp, row.enable_captcha) != (data.enable_otp, data.enable_captcha):
+        record_activity(db, admin, "edit", "security_settings", 1,
+                        f'Edited security settings: enable_otp {row.enable_otp} → {data.enable_otp}; '
+                        f'enable_captcha {row.enable_captcha} → {data.enable_captcha}.')
     row.enable_otp, row.enable_captcha = data.enable_otp, data.enable_captcha
     db.commit()
     audit(f"settings_changed_otp_{data.enable_otp}_captcha_{data.enable_captcha}", admin_id)
@@ -336,6 +342,7 @@ def reset_password(data: ResetPassword, request: Request, db: Session = Depends(
     user.password_hash = hashed
     user.session_version += 1
     user_id = user.id
+    record_activity(db, user, "edit", "user", user.id, f'Password recovered for account "{user.email}".')
     db.commit()
     audit("password_reset", user_id)
     return {"message": "Password changed. Sign in using your new password."}

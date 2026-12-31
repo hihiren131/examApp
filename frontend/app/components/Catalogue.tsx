@@ -54,7 +54,7 @@ function Browse({data,onExam,onCourse}:{data:CatalogueData;onExam:(id:number)=>v
   const text=query.trim().toLowerCase();
   const matches=(o:{title:string;description:string})=>!text||(o.title+" "+o.description).toLowerCase().includes(text);
   const exams=data.exams.filter(e=>!e.sample_retired&&(e.category_id===null||activeIds.has(e.category_id))&&(category===null||e.category_id===category)&&matches(e)&&(access==="all"||e.requires_access===(access==="paid")));
-  const courses=data.courses.filter(c=>activeIds.has(c.category_id)&&(category===null||c.category_id===category)&&(matches(c)||c.tags?.some(t=>t.toLowerCase().includes(text))||c.highlights?.some(t=>t.toLowerCase().includes(text)))&&(access==="all"||c.access_type===access));
+  const courses=data.courses.filter(c=>c.published&&activeIds.has(c.category_id)&&(category===null||c.category_id===category)&&(matches(c)||c.tags?.some(t=>t.toLowerCase().includes(text))||c.highlights?.some(t=>t.toLowerCase().includes(text)))&&(access==="all"||c.access_type===access));
   const papers=(data.papers??[]).filter(p=>(category===null||p.category_id===category)&&(!text||(p.title+" "+p.year+" "+p.source_name).toLowerCase().includes(text)));
   return <section className="catalogue-browse" id="browse">
     <aside className="catalogue-filters"><h2>Exam categories</h2>
@@ -98,7 +98,7 @@ function CourseDetail({course,data,onBack,onExam,onEnroll,busy,student,error,pay
 export function PublicCatalogue({onLogin,onSignup}:{onLogin:(target?:CatalogueTarget)=>void;onSignup:()=>void}){
   const {data,error,load,paymentEnabled}=useCatalogue();
   const [courseId,setCourseId]=useState<number|null>(null);
-  const course=data?.courses.find(c=>c.id===courseId);
+  const course=data?.courses.find(c=>c.published&&c.id===courseId);
   return <main className="catalogue-public">
     <header className="catalogue-header"><a className="catalogue-brand" href="/" aria-label="Exam App home"><span className="catalogue-mark">e.</span>exam<span>App</span></a><nav aria-label="Public navigation"><a href="#browse" onClick={()=>setCourseId(null)}>Explore tests</a><button className="catalogue-text" onClick={()=>onLogin()}>Sign in</button><button className="catalogue-solid" onClick={onSignup}>Create account</button></nav></header>
     <div className="catalogue-container">
@@ -116,7 +116,7 @@ export function StudentPortal({name,target}:{name:string;target?:CatalogueTarget
   const [examId,setExamId]=useState<number|null>(target?.examId??null);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
-  const course=data?.courses.find(c=>c.id===courseId);
+  const course=data?.courses.find(c=>c.published&&c.id===courseId);
   function change(t:typeof tab){setTab(t);setCourseId(null);setExamId(null);setNotice("");void load();}
   function openExam(id:number){setExamId(id);setTab("exams");}
   async function enroll(){if(!course||busy)return;setBusy(true);setNotice("");try{await api("/student/catalogue/courses/"+course.id+"/enroll",{method:"POST"});await load();}catch(e){setNotice(errorText(e));}finally{setBusy(false);}}
@@ -124,7 +124,7 @@ export function StudentPortal({name,target}:{name:string;target?:CatalogueTarget
     <nav className="catalogue-student-nav" aria-label="Student navigation">{[["browse","Browse"],["courses","My exam sets"],["exams","My exams"],["payments","My payments"]].map(([id,label])=><button key={id} aria-current={tab===id?"page":undefined} className={tab===id?"active":""} onClick={()=>change(id as typeof tab)}>{label}</button>)}</nav>
     {tab==="payments"?<StudentPaymentHistory/>:tab==="exams"?<><div className="catalogue-exam-filter">{examId!==null&&<button className="catalogue-text" onClick={()=>setExamId(null)}>← Show all exams</button>}</div><StudentExams key={examId??"all"} filterExamId={examId}/></>:error?<p className="message" role="alert">{error} <button className="catalogue-text" onClick={load}>Retry</button></p>:!data?<p role="status">Loading your workspace…</p>:course?<CourseDetail course={course} data={data} onBack={()=>{setCourseId(null);setNotice("");}} onExam={openExam} onEnroll={enroll} busy={busy} student error={notice} paymentEnabled={paymentEnabled} onPaymentSuccess={load}/>:<>
       <section className="student-welcome"><div><h1>Welcome, {name}</h1><p>Pick up your preparation or discover a new test.</p></div><div className="student-metrics"><div><strong>{data.enrolled_ids?.length??0}</strong><span>Courses enrolled</span></div><div><strong>{data.completed_exam_ids?.length??0}</strong><span>Exams completed</span></div><div><strong>{data.in_progress_exam_ids?.length??0}</strong><span>In progress</span></div></div></section>
-      {tab==="browse"?<Browse data={data} onExam={openExam} onCourse={setCourseId}/>:<section><h2>My exam sets</h2>{data.courses.filter(c=>data.enrolled_ids?.includes(c.id)).length?<div className="catalogue-grid set-grid">{data.courses.filter(c=>data.enrolled_ids?.includes(c.id)).map(c=><CourseTile key={c.id} course={c} data={data} onOpen={setCourseId.bind(null,c.id)}/>)}</div>:<div className="catalogue-empty"><h3>No enrolled courses yet</h3><p>Explore free exam sets to get started.</p><button className="catalogue-solid" onClick={()=>change("browse")}>Browse exam sets</button></div>}</section>}
+      {tab==="browse"?<Browse data={data} onExam={openExam} onCourse={setCourseId}/>:<section><h2>My exam sets</h2>{data.courses.filter(c=>c.published&&data.enrolled_ids?.includes(c.id)).length?<div className="catalogue-grid set-grid">{data.courses.filter(c=>c.published&&data.enrolled_ids?.includes(c.id)).map(c=><CourseTile key={c.id} course={c} data={data} onOpen={setCourseId.bind(null,c.id)}/>)}</div>:<div className="catalogue-empty"><h3>No enrolled courses yet</h3><p>Explore free exam sets to get started.</p><button className="catalogue-solid" onClick={()=>change("browse")}>Browse exam sets</button></div>}</section>}
     </>}
   </div>;
 }

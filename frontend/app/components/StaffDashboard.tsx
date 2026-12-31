@@ -1,5 +1,6 @@
 "use client";
 import ConfigurableTable from "./ConfigurableTable";
+import AuditAdmin from "./AuditAdmin";
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import {SecurityAdmin} from "./AuthSecurity";
@@ -146,6 +147,7 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
       {locked?<>{record?.published&&!record.attempt_count&&<button className="secondary" disabled={busy} onClick={returnToDraft}>Return to draft</button>}<button className="primary" disabled={busy} onClick={duplicate}>Duplicate exam</button></>:<><button className="secondary" disabled={busy} onClick={()=>void save()}>Save draft</button><button className="primary" disabled={busy} onClick={()=>void save(true)}>{busy?"Working…":"Publish exam"}</button></>}
     </div></div>
     <NoticeBox notice={notice}/>
+    {record?.published&&!record.attempt_count&&<p className="staff-callout">A published exam is read-only until returned to draft. If it belongs to a published set, duplicate it to make a new editable version.</p>}
     {!!record?.attempt_count&&<p className="staff-callout">This exam has student attempts. Its content and answer key are locked to preserve historical results. Duplicate it to make a new version.</p>}
     <section className="section-card staff-metadata">
       <h2>Exam information</h2><div className="staff-fields">
@@ -228,22 +230,23 @@ function ExamDashboard({active}:{active:boolean}){
           {id:"questions",label:"Questions",render:e=><>{e.question_count}</>},
           {id:"marks",label:"Marks",render:e=><>{e.maximum_marks}</>},
           {id:"attempts",label:"Attempts",render:e=><>{e.attempt_count}</>},
-          {id:"actions",label:"Action",render:e=><><div className="staff-actions"><button className="secondary" disabled={opening} onClick={()=>void open(e.id)}>{e.published?"View":"Edit"}</button><DeleteAction name={e.title} disabled={opening||loading} onConfirm={()=>void remove(e)} detail="The exam’s questions will also be deleted. / પરીક્ષાના પ્રશ્નો પણ કાઢી નાખવામાં આવશે."/></div></>}
+          {id:"actions",label:"Action",render:e=><><div className="staff-actions"><button className="secondary" disabled={opening} onClick={()=>void open(e.id)}>{e.attempt_count?"View / duplicate":"Edit"}</button><DeleteAction name={e.title} disabled={opening||loading} onConfirm={()=>void remove(e)} detail="The exam’s questions will also be deleted. / પરીક્ષાના પ્રશ્નો પણ કાઢી નાખવામાં આવશે."/></div></>}
         ]}/>}
     </section></div>;
 }
 
-type StaffTab = "users"|"subjects"|"exams"|"catalogue"|"sets"|"categories"|"settings"|"payments";
+type StaffTab = "users"|"subjects"|"exams"|"catalogue"|"sets"|"categories"|"settings"|"payments"|"audit";
 
 export default function StaffDashboard({role,users}:{role:"admin"|"teacher";users?:ReactNode}){
   const [tab,setTab]=useState<StaffTab>(role==="admin"?"users":"exams");
   // Keep visited panels mounted so switching tabs doesn't discard unsaved editor state.
   const [visited,setVisited]=useState<string[]>([tab]);
   function change(next:StaffTab){setTab(next);setVisited(v=>v.includes(next)?v:[...v,next]);}
-  return <><nav className="staff-tabs" aria-label="Staff navigation">{role==="admin"&&<button className={tab==="users"?"active":""} onClick={()=>change("users")}>Users</button>}<button className={tab==="subjects"?"active":""} onClick={()=>change("subjects")}>Subjects</button><button className={tab==="exams"?"active":""} onClick={()=>change("exams")}>Exams</button><button className={tab==="categories"?"active":""} onClick={()=>change("categories")}>Exam categories</button><button className={tab==="sets"?"active":""} onClick={()=>change("sets")}>Exam sets</button><button className={tab==="catalogue"?"active":""} onClick={()=>change("catalogue")}>Catalogue</button>{role==="admin"&&<><button className={tab==="settings"?"active":""} onClick={()=>change("settings")}>Settings</button><button className={tab==="payments"?"active":""} onClick={()=>change("payments")}>Payments</button></>}</nav>
+  return <><nav className="staff-tabs" aria-label="Staff navigation">{role==="admin"&&<button className={tab==="users"?"active":""} onClick={()=>change("users")}>Users</button>}<button className={tab==="subjects"?"active":""} onClick={()=>change("subjects")}>Subjects</button><button className={tab==="exams"?"active":""} onClick={()=>change("exams")}>Exams</button><button className={tab==="categories"?"active":""} onClick={()=>change("categories")}>Exam categories</button><button className={tab==="sets"?"active":""} onClick={()=>change("sets")}>Exam sets</button><button className={tab==="catalogue"?"active":""} onClick={()=>change("catalogue")}>Catalogue</button>{role==="admin"&&<><button className={tab==="settings"?"active":""} onClick={()=>change("settings")}>Settings</button><button className={tab==="payments"?"active":""} onClick={()=>change("payments")}>Payments</button><button className={tab==="audit"?"active":""} onClick={()=>change("audit")}>Audit</button></>}</nav>
     {role==="admin"&&visited.includes("users")&&<div hidden={tab!=="users"}>{users}</div>}
     {role==="admin"&&visited.includes("settings")&&<div hidden={tab!=="settings"}><div className="staff-heading"><h1>Settings</h1></div><SecurityAdmin/><PaymentSettings/></div>}
     {role==="admin"&&visited.includes("payments")&&<div hidden={tab!=="payments"}><PaymentAdmin/></div>}
+    {role==="admin"&&visited.includes("audit")&&<div hidden={tab!=="audit"}><AuditAdmin active={tab==="audit"}/></div>}
     {visited.includes("catalogue")&&<div hidden={tab!=="catalogue"}><CatalogueAdmin active={tab==="catalogue"}/></div>}
     {visited.includes("categories")&&<div hidden={tab!=="categories"}><ExamCategoriesAdmin active={tab==="categories"} role={role}/></div>}
     {visited.includes("sets")&&<div hidden={tab!=="sets"}><ExamSetsAdmin active={tab==="sets"}/></div>}

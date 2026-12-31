@@ -145,6 +145,33 @@ class PaymentSupportCase(Base):
 def audit(db:Session,action:str,order_id:str|None=None,actor_id:int|None=None,details:dict|None=None):
     db.add(PaymentAudit(payment_order_id=order_id,actor_id=actor_id,
                         action=action,details=details or {}))
+    # Mirror human financial management changes in the general audit without
+    # duplicating automated provider events or storing payment credentials.
+    human_events = {
+        "refund_registered": ("create", "payment_refund", "refund_id", "Recorded external refund"),
+        "dispute_reported": ("create", "payment_dispute", "dispute_id", "Reported payment dispute"),
+        "settlement_reported": ("create", "payment_settlement", "entry_id", "Recorded settlement evidence"),
+        "support_case_opened": ("create", "payment_support", "case_id", "Opened payment support case"),
+        "support_status_change": ("edit", "payment_support", "case_id", "Updated payment support case"),
+        "alert_acknowledged": ("edit", "payment_alert", "alert_id", "Acknowledged financial alert"),
+        "admin_reconciliation_requested": ("edit", "payment_order", None, "Requested payment reconciliation"),
+        "payment_settings_changed": ("edit", "payment_settings", None, "Edited payment settings"),
+    }
+    if actor_id is not None and action in human_events:
+        from .audit_trail import record_activity
+        actor = db.get(User, actor_id)
+        if actor is not None:
+            operation, entity, field, label = human_events[action]
+            info = details or {}
+            target = info.get(field) if field else (order_id or "1")
+            suffix = f' for order "{order_id}"' if order_id and target != order_id else ""
+            if action == "payment_settings_changed":
+                suffix = (f': is_payment_enabled {info.get("previous_enabled")} → {info.get("is_payment_enabled")}; '
+                          f'provider {info.get("previous_provider")} → {info.get("provider")}')
+            elif action == "support_status_change":
+                suffix += f'; status {info.get("old")} → {info.get("new")}'
+            record_activity(db, actor, operation, entity, target or order_id or "1",
+                            f'{label} "{target or order_id or "1"}"{suffix}.')
 
 
 def balance_journal(db:Session,order:PaymentOrder,kind:str,reference:str,

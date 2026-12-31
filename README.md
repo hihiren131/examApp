@@ -51,7 +51,9 @@ If you ran version 1, keep using its original Compose project name and database 
 
 - `POST /auth/login` — identifier (username or email) and password; legacy `email` and `username` request keys are also accepted
 - `GET /auth/me` — authenticated user's actual database role
-- `POST /auth/logout` — removes session cookie
+- `POST /auth/logout` — revokes the current login session and removes its cookie
+- `GET /auth/session` — reports remaining idle time; does not renew the session
+- `POST /auth/activity` — renews only a valid login on genuine input (five-minute idle window)
 - `GET /admin/users` — admin-only account list
 - `POST /admin/users` — admin-only account creation, with email, optional username, password and role
 - `GET /health` — health endpoint
@@ -608,3 +610,14 @@ Students can open **My payments** on the Student dashboard to see their own paym
 ### Delete staff-managed content
 
 Administrators and teachers see Subjects, Exams, Exam categories, Exam sets and Catalogue. Choose **Delete** on the relevant list row and confirm. The server refuses to delete subjects/categories still in use, exams with attempts or set memberships, built-in samples, and sets with enrollment or payment history. Deleting an otherwise eligible set preserves its individual exams. In Catalogue → Exam assignments, **Remove assignment** unlinks the selected category, not the exam; set memberships may prevent unlinking. Previous-paper deletion removes only the catalogue reference. Students retain Browse and their own exam/course views; they cannot call staff endpoints. No migration is required.
+
+
+### Session inactivity, exam-set drafts and audit trail
+
+Admin, Teacher and Student logins end after five minutes of inactivity. Typing, clicking, scrolling or moving the pointer in a visible app tab renews activity; background exam timers/API reads do not. The backend rejects expired or revoked cookies even if a browser is asleep. The existing 12-hour absolute expiry remains in effect. Sign in again to resume a saved exam attempt if its deadline has not elapsed. Unsaved staff form changes are not retained after sign-out.
+
+Under **Exam sets**, choose **Save draft** without publishing (an empty draft is allowed), then reopen via **Edit**. **Publish set** is a separate action and requires at least one published exam and no unpublished members. Only published sets appear on the public/student main page. Existing edit/delete guards preserve student attempts, enrollment and payment history.
+
+Under **Audit** (admin only), filter by action, record type or search text; choose visible columns and browse the newest-first pages. The audit records successful human management activity after release, including account/content changes, publishing, settings and manual finance operations, but does not store passwords, tokens, uploaded bytes, question text or answers. Existing financial events retain their dedicated audit history. No edit/delete audit endpoints are exposed.
+
+Migration `0013_sessions_audit` creates two new tables; back up the database before hosted migration. Existing logins must reauthenticate once because older JWTs have no durable session identifier. The migration does not delete or change existing user/exam/financial data.

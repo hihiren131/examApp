@@ -16,6 +16,10 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Added durable five-minute idle sessions and automatic sign-out for every role; server-side logout revocation, activity-only heartbeats and absolute expiry retained. Existing users sign in again after upgrade.
+- Added admin-only Audit trail with searchable configurable columns, keyset pagination, immutable actor snapshots and transactional entries for human management create/edit/delete/publish operations, signup/recovery and settings/manual finance changes. Additive migration 0013_sessions_audit.
+- Made Save draft and Publish set prominent and distinct, protected public catalogue visibility, clarified editing and retained all staff deletion safeguards.
+
 - Separated admin Users, Settings (all feature flags and payment provider), and Payments (recovery and finance). Extended one reusable, browser-persisted column selector to all management lists and student payment history; preserved existing user column preferences and role restrictions. No API or schema change.
 
 - Added Phase 2 financial controls: balanced capture and refund journals, provider-verified refund tracking, dispute case records, unverified settlement entries, payment audit history and transactional internal outbox.

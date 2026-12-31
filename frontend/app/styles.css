@@ -376,3 +376,11 @@ select:focus{outline:2px solid #4d67e84d}
 .configurable-table td{min-width:64px}
 .configurable-table .staff-actions,.configurable-table .admin-user-actions{min-width:max-content}
 @media(max-width:540px){.configurable-table-toolbar .secondary{width:auto}.admin-column-picker{gap:10px 12px}}
+
+.audit-filters{display:grid;grid-template-columns:minmax(180px,2fr) minmax(120px,1fr) minmax(140px,1fr) auto;gap:12px;align-items:end}
+.staff-panel .audit-filters input,.staff-panel .audit-filters select{margin:6px 0 0;min-width:0}
+.audit-filters .primary{height:40px;margin:0 0 7px;padding:0 14px}
+.audit-pagination{margin-top:14px;margin-bottom:0}
+.audit-table td{vertical-align:top}
+@media(max-width:760px){.audit-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.audit-filters{grid-template-columns:minmax(0,1fr)}.audit-filters .primary{margin:0}}

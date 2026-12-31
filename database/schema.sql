@@ -5,6 +5,23 @@
 
 BEGIN;
 
+CREATE TABLE audit_trail (
+	id SERIAL NOT NULL,
+	action VARCHAR(16) NOT NULL,
+	entity_type VARCHAR(40) NOT NULL,
+	entity_id VARCHAR(128) NOT NULL,
+	description TEXT NOT NULL,
+	actor_id INTEGER NOT NULL,
+	actor_label VARCHAR(320) NOT NULL,
+	actor_role VARCHAR(16) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id)
+);
+CREATE INDEX ix_audit_trail_action ON audit_trail (action);
+CREATE INDEX ix_audit_trail_actor_id ON audit_trail (actor_id);
+CREATE INDEX ix_audit_trail_created_at ON audit_trail (created_at);
+CREATE INDEX ix_audit_trail_entity_type ON audit_trail (entity_type);
+
 CREATE TABLE auth_rate_buckets (
 	key VARCHAR(64) NOT NULL,
 	count INTEGER NOT NULL,
@@ -156,6 +173,17 @@ CREATE TABLE exams (
 	FOREIGN KEY(exam_type_code) REFERENCES exam_types (code),
 	FOREIGN KEY(created_by_id) REFERENCES users (id)
 );
+
+CREATE TABLE login_sessions (
+	id VARCHAR(32) NOT NULL,
+	user_id INTEGER NOT NULL,
+	last_activity_at BIGINT NOT NULL,
+	expires_at BIGINT NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_login_sessions_expires_at ON login_sessions (expires_at);
+CREATE INDEX ix_login_sessions_user_id ON login_sessions (user_id);
 
 CREATE TABLE previous_papers (
 	id SERIAL NOT NULL,

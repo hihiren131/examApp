@@ -1,5 +1,7 @@
 import os
 import asyncio
+import time
+from uuid import uuid4
 from contextlib import suppress
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -17,7 +19,7 @@ from jwt import InvalidTokenError
 from pwdlib import PasswordHash
 from pydantic import AliasChoices, BaseModel, EmailStr, Field, ConfigDict
 from sqlalchemy import (
-    CheckConstraint, DateTime, Integer, String, func, select, text, case, or_,
+    BigInteger, CheckConstraint, DateTime, ForeignKey, Integer, String, func, select, text, case, or_, delete, update,
 )
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError, TimeoutError as PoolTimeout
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -30,6 +32,8 @@ if len(JWT_SECRET) < 32:
 FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
 COOKIE_NAME = "login_session"
+IDLE_TIMEOUT_SECONDS = 300
+SESSION_MAX_SECONDS = 12 * 60 * 60
 if COOKIE_SECURE:
     origin = urlsplit(FRONTEND_ORIGIN)
     if (origin.scheme != "https" or not origin.hostname or origin.username or origin.password
@@ -73,6 +77,14 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False, server_default="student")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    last_activity_at: Mapped[int] = mapped_column(BigInteger)
+    expires_at: Mapped[int] = mapped_column(BigInteger, index=True)
 
 
 class Credentials(BaseModel):
@@ -252,28 +264,46 @@ def get_db():
         yield db
 
 
-def make_token(user_id: int, session_version: int = 0) -> str:
+def session_now() -> int:
+    return int(time.time())
+
+
+def make_token(user_id: int, session_version: int, session_id: str) -> str:
     now = datetime.now(timezone.utc)
     return jwt.encode(
-        {"sub": str(user_id), "iat": now, "exp": now + timedelta(hours=12), "sv": session_version},
+        {"sub": str(user_id), "iat": now, "exp": now + timedelta(seconds=SESSION_MAX_SECONDS),
+         "sv": session_version, "jti": session_id},
         JWT_SECRET, algorithm="HS256",
     )
 
 
-def require_user(request: Request, db: Session = Depends(get_db)) -> User:
+def session_claims(request: Request):
     token = request.cookies.get(COOKIE_NAME)
     if not token:
         raise HTTPException(401, "Please log in.")
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"], options={"require": ["sub", "exp", "iat"]})
+        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"],
+                             options={"require": ["sub", "exp", "iat", "jti", "sv"]})
         user_id = int(payload["sub"])
+        session_id = payload["jti"]
+        if not isinstance(session_id, str) or len(session_id) != 32:
+            raise ValueError("Invalid session identifier")
+        return user_id, session_id, payload["sv"]
     except (InvalidTokenError, KeyError, ValueError, TypeError):
-        raise HTTPException(401, "Session expired. Please log in.")
+        raise HTTPException(401, "Session expired. Please log in.") from None
+
+
+def require_user(request: Request, db: Session = Depends(get_db)) -> User:
+    user_id, session_id, version = session_claims(request)
     user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(401, "User no longer exists.")
-    if payload.get("sv", 0) != user.session_version:
+    now = session_now()
+    session = db.get(LoginSession, session_id)
+    if (not user or version != user.session_version or session is None
+            or session.user_id != user_id or session.expires_at <= now
+            or session.last_activity_at <= now - IDLE_TIMEOUT_SECONDS):
         raise HTTPException(401, "Session expired. Please log in.")
+    # Reading protected data, including automated polling, is not human activity.
+    request.state.login_session = session
     return user
 
 
@@ -283,9 +313,49 @@ def require_admin(user: User = Depends(require_user)) -> User:
     return user
 
 
-def set_session_cookie(response: Response, user_id: int, session_version: int = 0):
-    response.set_cookie(COOKIE_NAME, make_token(user_id, session_version), httponly=True,
-                        secure=COOKIE_SECURE, samesite="lax", max_age=43200, path="/")
+def set_session_cookie(response: Response, user_id: int, session_version: int, session_id: str):
+    response.set_cookie(COOKIE_NAME, make_token(user_id, session_version, session_id), httponly=True,
+                        secure=COOKIE_SECURE, samesite="lax", max_age=SESSION_MAX_SECONDS, path="/")
+
+
+def session_status(session: LoginSession):
+    return {"remaining_seconds": max(0, min(session.expires_at, session.last_activity_at + IDLE_TIMEOUT_SECONDS) - session_now()),
+            "idle_timeout_seconds": IDLE_TIMEOUT_SECONDS}
+
+
+class SessionActivity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # A throttled browser may send its most recent genuine input a few seconds later.
+    # This can only make the recorded activity older, never extend beyond server time.
+    elapsed_seconds: int = Field(default=0, ge=0, le=15)
+
+
+@app.get("/auth/session")
+def get_session_status(request: Request, user: User = Depends(require_user)):
+    return session_status(request.state.login_session)
+
+
+@app.post("/auth/activity", dependencies=[Depends(verify_origin)])
+def refresh_activity(data: SessionActivity, request: Request, user: User = Depends(require_user),
+                     db: Session = Depends(get_db)):
+    session = request.state.login_session
+    now = session_now()
+    # Atomic conditional update: neither concurrent activity nor a stale tab can
+    # resurrect an expired/revoked session or move its last activity backwards.
+    updated = db.execute(update(LoginSession).where(
+        LoginSession.id == session.id, LoginSession.user_id == user.id,
+        LoginSession.expires_at > now, LoginSession.last_activity_at > now - IDLE_TIMEOUT_SECONDS
+    ).values(last_activity_at=case(
+        (LoginSession.last_activity_at < now - data.elapsed_seconds, now - data.elapsed_seconds),
+        else_=LoginSession.last_activity_at
+    )).returning(LoginSession.last_activity_at, LoginSession.expires_at)
+      .execution_options(synchronize_session=False)).first()
+    if updated is None:
+        db.rollback()
+        raise HTTPException(401, "Session expired. Please log in.")
+    db.commit()
+    return {"remaining_seconds": max(0, min(updated.expires_at, updated.last_activity_at + IDLE_TIMEOUT_SECONDS) - session_now()),
+            "idle_timeout_seconds": IDLE_TIMEOUT_SECONDS}
 
 
 @app.get("/health")
@@ -333,6 +403,8 @@ def register(data: Registration, request: Request, db: Session = Depends(get_db)
     )
     db.add(user)
     try:
+        db.flush()
+        record_activity(db, user, "create", "user", user.id, f'Created student account "{user.email}" via signup.')
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -364,7 +436,19 @@ def login(data: LoginRequest, request: Request, response: Response, db: Session 
         security.audit("login_failed")
         raise HTTPException(401, "Incorrect username, email or password.")
     security.clear_rate("login_account", rate_identity, 300)
-    set_session_cookie(response, result.id, session_version)
+    # Recheck after password hashing so a concurrent password/role change cannot issue a stale login.
+    account = db.scalar(select(User).where(User.id == result.id).with_for_update())
+    if account is None or account.session_version != session_version:
+        raise HTTPException(401, "Account changed. Please log in again.")
+    now = session_now()
+    db.execute(delete(LoginSession).where(or_(
+        LoginSession.expires_at <= now,
+        (LoginSession.user_id == account.id) & (LoginSession.last_activity_at <= now - IDLE_TIMEOUT_SECONDS)
+    )))
+    session_id = uuid4().hex
+    db.add(LoginSession(id=session_id, user_id=account.id, last_activity_at=now, expires_at=now + SESSION_MAX_SECONDS))
+    db.commit()
+    set_session_cookie(response, result.id, session_version, session_id)
     return result
 
 
@@ -374,7 +458,14 @@ def me(user: User = Depends(require_user)):
 
 
 @app.post("/auth/logout", dependencies=[Depends(verify_origin)])
-def logout(response: Response):
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    try:
+        user_id, session_id, _ = session_claims(request)
+    except HTTPException:
+        pass  # Already signed out or expired; still clear the cookie.
+    else:
+        db.execute(delete(LoginSession).where(LoginSession.id == session_id, LoginSession.user_id == user_id))
+        db.commit()
     response.delete_cookie(COOKIE_NAME, path="/", httponly=True, secure=COOKIE_SECURE, samesite="lax")
     return {"message": "Logged out."}
 
@@ -402,6 +493,8 @@ def create_user(data: Credentials, admin: User = Depends(require_admin), db: Ses
     user = User(email=data.email.lower(), username=data.username.lower() if data.username else None, password_hash=hashed, role=data.role.value)
     db.add(user)
     try:
+        db.flush()
+        record_activity(db, admin, "create", "user", user.id, f'Created {user.role} account "{user.email}".')
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -438,6 +531,12 @@ def update_user(user_id: int, data: AdminUserUpdate, admin: User = Depends(requi
         with hash_slots:
             account.password_hash = password_hash.hash(data.password)
         changed = True
+    if changed:
+        # Capture the administrator's identity before a possible self-edit.
+        record_activity(db, admin, "edit", "user", account.id,
+                        f'Edited account {renamed(account.email, email)}; role {account.role} → {data.role.value}; '
+                        f'username {account.username or "—"} → {username or "—"}; '
+                        f'password {"replaced" if data.password else "unchanged"}.')
     account.email, account.username, account.role = email, username, data.role.value
     if changed:
         account.session_version += 1  # Invalidate existing sessions for the edited account.
@@ -471,6 +570,9 @@ def delete_user(user_id: int, admin: User = Depends(require_admin),
         or db.scalar(select(Enrollment.student_id).where(Enrollment.student_id == user_id).limit(1)) is not None
         or db.scalar(select(PaymentOrder.id).where(PaymentOrder.student_id == user_id).limit(1)) is not None):
         raise HTTPException(409, "This account has exam or enrollment history and cannot be deleted.")
+    record_activity(db, admin, "delete", "user", account.id, f'Deleted {account.role} account "{account.email}".')
+    # Explicitly remove sessions as well as the FK cascade (SQLite test DBs may omit FK checks).
+    db.execute(delete(LoginSession).where(LoginSession.user_id == account.id))
     db.delete(account)
     try:
         db.commit()
@@ -479,6 +581,7 @@ def delete_user(user_id: int, admin: User = Depends(require_admin),
         raise HTTPException(409, "This account has related records and cannot be deleted.")
 
 
+from .audit_trail import record_activity, renamed, router as audit_router
 from . import exams, authoring, security, catalogue, payments, payment_finance
 app.include_router(security.router)
 app.include_router(exams.router)
@@ -487,3 +590,5 @@ app.include_router(authoring.router)
 app.include_router(catalogue.router)
 app.include_router(payments.router)
 app.include_router(payment_finance.router)
+
+app.include_router(audit_router)

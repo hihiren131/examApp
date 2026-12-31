@@ -22,7 +22,7 @@ class MigrationTests(unittest.TestCase):
                 return result.stdout
 
             run("-m", "alembic", "upgrade", "head")
-            self.assertIn("0012_finance_controls", run("-m", "alembic", "current"))
+            self.assertIn("0013_sessions_audit", run("-m", "alembic", "current"))
             run("-m", "alembic", "check")
             run("-c", """
 from sqlalchemy import select, func
@@ -116,6 +116,6 @@ with SessionLocal() as db:
     user = db.scalar(select(User).where(User.email == 'ravi@example.com'))
     assert user.id == original_id and user.username is None and user.role == 'teacher'
     assert password_hash.verify('existing-password', user.password_hash)
-    assert db.scalar(text('SELECT version_num FROM alembic_version')) == '0012_finance_controls'
+    assert db.scalar(text('SELECT version_num FROM alembic_version')) == '0013_sessions_audit'
 """], cwd=backend, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -1,6 +1,7 @@
 "use client";
 import { FormEvent, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, advanceAuthEpoch } from "@/lib/api";
+import { useIdleSession } from "@/lib/idleSession";
 import { PublicCatalogue, StudentPortal, type CatalogueTarget } from "./components/Catalogue";
 import StaffDashboard from "./components/StaffDashboard";
 import SignupForm from "./components/SignupForm";
@@ -182,14 +183,23 @@ export default function Home() {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    api<User>("/auth/me").then(setUser).catch(() => setUser(null)).finally(() => setChecking(false));
+    api<User>("/auth/me").then(account=>{advanceAuthEpoch();setUser(account);}).catch(() => setUser(null)).finally(() => setChecking(false));
     void loadSettings();
   }, []);
+
+  useIdleSession(!!user,()=>{
+    advanceAuthEpoch();
+    setUser(null);setCatalogueTarget(null);setShowAuth(true);setSignup(false);setRecovery(false);
+    setPassword("");setCaptchaToken("");setCaptchaReset(v=>v+1);setBusy(false);
+    setMessage("Your session has expired. For your security, inactive sessions end after 5 minutes. Please sign in again.");
+    void loadSettings();
+  });
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setMessage(""); setSignupNotice(""); setBusy(true);
     try {
-      setUser(await api<User>("/auth/login", { method: "POST", body: JSON.stringify({ identifier, password, captcha_token: captchaToken || null }) }));
+      const account=await api<User>("/auth/login", { method: "POST", body: JSON.stringify({ identifier, password, captcha_token: captchaToken || null }) });
+      advanceAuthEpoch();setUser(account);
       setPassword("");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to sign in."); void loadSettings(); }
     finally { setBusy(false); setCaptchaToken(""); setCaptchaReset(v => v + 1); }
@@ -197,7 +207,7 @@ export default function Home() {
 
   async function logout() {
     setBusy(true); setMessage("");
-    try { await api("/auth/logout", { method: "POST" }); setUser(null); setCatalogueTarget(null); setShowAuth(false); setSignup(false); setRecovery(false); setPassword(""); void loadSettings(); }
+    try { await api("/auth/logout", { method: "POST" }); advanceAuthEpoch(); setUser(null); setCatalogueTarget(null); setShowAuth(false); setSignup(false); setRecovery(false); setPassword(""); void loadSettings(); }
     catch (error) { setMessage(error instanceof Error ? error.message : "Unable to log out."); }
     finally { setBusy(false); }
   }

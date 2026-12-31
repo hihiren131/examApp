@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .main import User, get_db, require_user, verify_origin
+from .audit_trail import record_activity, renamed
 from .exams import Subject, Exam, ExamType, ExamSection, Question, QuestionOption, ExamAttempt, LEGACY_SAMPLE_CODE, EXPANDED_SAMPLE_CODE
 
 DEFAULT_SUBJECTS = (
@@ -114,11 +115,15 @@ def subject_data(subject):
     return {"id": subject.id, "name": subject.name, "description": subject.description}
 
 
-def save_subject(db, subject, data):
+def save_subject(db, subject, data, user, action):
+    old_name = subject.name if action == "edit" else None
     subject.name = " ".join(data.name.split())
     subject.name_key = name_key(data.name)
     subject.description = data.description
     try:
+        db.flush()
+        record_activity(db, user, action, "subject", subject.id,
+                        f'{"Created" if action == "create" else "Edited"} subject {renamed(old_name, subject.name)}.')
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -132,18 +137,18 @@ def list_subjects(db: Session = Depends(get_db)):
 
 
 @router.post("/subjects", status_code=201, dependencies=write_guard)
-def create_subject(data: SubjectInput, db: Session = Depends(get_db)):
+def create_subject(data: SubjectInput, user: User = Depends(require_staff), db: Session = Depends(get_db)):
     subject = Subject(code="subject-" + uuid4().hex)
     db.add(subject)
-    return save_subject(db, subject, data)
+    return save_subject(db, subject, data, user, "create")
 
 
 @router.put("/subjects/{subject_id}", dependencies=write_guard)
-def update_subject(subject_id: int, data: SubjectInput, db: Session = Depends(get_db)):
+def update_subject(subject_id: int, data: SubjectInput, user: User = Depends(require_staff), db: Session = Depends(get_db)):
     subject = db.scalar(select(Subject).where(Subject.id == subject_id).with_for_update())
     if subject is None:
         raise HTTPException(404, "Subject not found.")
-    return save_subject(db, subject, data)
+    return save_subject(db, subject, data, user, "edit")
 
 
 def commit_deletion(db):
@@ -156,12 +161,13 @@ def commit_deletion(db):
 
 
 @router.delete("/subjects/{subject_id}", status_code=204, dependencies=write_guard)
-def delete_subject(subject_id: int, db: Session = Depends(get_db)):
+def delete_subject(subject_id: int, user: User = Depends(require_staff), db: Session = Depends(get_db)):
     subject = db.scalar(select(Subject).where(Subject.id == subject_id).with_for_update())
     if subject is None:
         raise HTTPException(404, "Subject not found. / વિષય મળ્યો નથી.")
     if db.scalar(select(ExamSection.id).where(ExamSection.subject_id == subject_id).limit(1)) is not None:
         raise HTTPException(409, "This subject is used by an exam and cannot be deleted. / આ વિષય પરીક્ષામાં વપરાય છે.")
+    record_activity(db, user, "delete", "subject", subject.id, f'Deleted subject "{subject.name}".')
     db.delete(subject)
     commit_deletion(db)
 
@@ -287,12 +293,17 @@ def create_exam(data: ExamInput, user: User = Depends(require_staff), db: Sessio
         position = db.scalar(select(func.coalesce(func.max(CourseExam.position), 0)).where(CourseExam.course_id == target.id)) + 1
         db.add(CourseExam(course_id=target.id, exam_id=exam.id, position=position))
         target.revision += 1
+        record_activity(db, user, "edit", "exam_set", target.id,
+                        f'Added exam "{exam.title}" to draft exam set "{target.title}".')
+    record_activity(db, user, "create", "exam", exam.id,
+                    f'Created draft exam "{exam.title}"; category #{data.category_id}; '
+                    f'{len(data.sections)} sections, {sum(len(s.questions) for s in data.sections)} questions.')
     db.commit()
     return exam_data(db, exam)
 
 
 @router.put("/exams/{exam_id}", dependencies=write_guard)
-def update_exam(exam_id: int, data: ExamUpdate, db: Session = Depends(get_db)):
+def update_exam(exam_id: int, data: ExamUpdate, user: User = Depends(require_staff), db: Session = Depends(get_db)):
     exam = get_exam(db, exam_id, lock=True)
     check_revision(exam, data.revision)
     if exam.published or attempt_count(db, exam.id):
@@ -308,14 +319,18 @@ def update_exam(exam_id: int, data: ExamUpdate, db: Session = Depends(get_db)):
     kind = db.get(ExamType, data.exam_type_code)
     if kind and kind.requires_access and db.scalar(select(Course.id).join(CourseExam).where(CourseExam.exam_id == exam.id, Course.access_type == "free").limit(1)):
         raise HTTPException(409, "Remove this exam from free sets before changing it to paid.")
+    old_title = exam.title
     apply_content(db, exam, data)
     exam.revision += 1
+    record_activity(db, user, "edit", "exam", exam.id,
+                    f'Edited exam {renamed(old_title, exam.title)}; category #{category_id}; '
+                    f'{len(data.sections)} sections, {sum(len(s.questions) for s in data.sections)} questions; revision {exam.revision}.')
     db.commit()
     return exam_data(db, exam)
 
 
 @router.delete("/exams/{exam_id}", status_code=204, dependencies=write_guard)
-def delete_exam(exam_id: int, revision: int = Query(ge=1), db: Session = Depends(get_db)):
+def delete_exam(exam_id: int, revision: int = Query(ge=1), user: User = Depends(require_staff), db: Session = Depends(get_db)):
     from .catalogue import CourseExam, ExamCategoryLink
     exam = get_exam(db, exam_id, lock=True)
     if exam.revision != revision:
@@ -329,12 +344,13 @@ def delete_exam(exam_id: int, revision: int = Query(ge=1), db: Session = Depends
     link = db.get(ExamCategoryLink, exam.id)
     if link is not None:
         db.delete(link)
+    record_activity(db, user, "delete", "exam", exam.id, f'Deleted exam "{exam.title}" and its owned questions (revision {exam.revision}).')
     db.delete(exam)  # ORM deletes only this exam's owned sections, questions and options.
     commit_deletion(db)
 
 
 @router.post("/exams/{exam_id}/publish", dependencies=write_guard)
-def publish_exam(exam_id: int, data: RevisionInput, db: Session = Depends(get_db)):
+def publish_exam(exam_id: int, data: RevisionInput, user: User = Depends(require_staff), db: Session = Depends(get_db)):
     exam = get_exam(db, exam_id, lock=True)
     check_revision(exam, data.revision)
     if exam.published:
@@ -353,12 +369,13 @@ def publish_exam(exam_id: int, data: RevisionInput, db: Session = Depends(get_db
                 raise HTTPException(422, "Every question must have valid answer options and a correct answer.")
     exam.published = True
     exam.revision += 1
+    record_activity(db, user, "publish", "exam", exam.id, f'Published exam "{exam.title}"; revision {exam.revision}.')
     db.commit()
     return exam_data(db, exam)
 
 
 @router.post("/exams/{exam_id}/return-to-draft", dependencies=write_guard)
-def return_to_draft(exam_id: int, data: RevisionInput, db: Session = Depends(get_db)):
+def return_to_draft(exam_id: int, data: RevisionInput, user: User = Depends(require_staff), db: Session = Depends(get_db)):
     exam = get_exam(db, exam_id, lock=True)
     check_revision(exam, data.revision)
     if attempt_count(db, exam.id):
@@ -370,6 +387,7 @@ def return_to_draft(exam_id: int, data: RevisionInput, db: Session = Depends(get
     if exam.published:
         exam.published = False
         exam.revision += 1
+        record_activity(db, user, "unpublish", "exam", exam.id, f'Returned exam "{exam.title}" to draft; revision {exam.revision}.')
         db.commit()
     return exam_data(db, exam)
 
@@ -394,5 +412,7 @@ def duplicate_exam(exam_id: int, user: User = Depends(require_staff), db: Sessio
     link = db.get(ExamCategoryLink, source.id)
     if link and db.get(ExamCategory, link.category_id).active:
         db.add(ExamCategoryLink(exam_id=exam.id, category_id=link.category_id))
+    record_activity(db, user, "create", "exam", exam.id,
+                    f'Duplicated exam "{source.title}" (#{source.id}) as draft "{exam.title}".')
     db.commit()
     return exam_data(db, exam)

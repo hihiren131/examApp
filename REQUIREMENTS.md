@@ -139,3 +139,12 @@ Subjects, Exams, Exam categories, Exam sets and Catalogue management are accessi
 - Delete an exam set (draft or published) only if it has no enrollment or payment history, including failed or pending orders. Its membership links, cover and promotion are removed; the individual exams and their results remain.
 - In Catalogue, delete a previous-paper reference or remove an exam's category assignment without deleting the exam. A set member cannot be uncategorized while its membership requires that category.
 - Confirm every deletion, return to the refreshed list, and report conflicts rather than cascading into dependent content or student/financial history. Existing public discovery and student exam access remain separate; user and payment administration stay administrator-only.
+
+
+## Idle session and audit trail
+
+All logged-in Admin, Teacher and Student sessions expire after five minutes without genuine user input; background requests and the exam timer do not reset inactivity. A server-side per-login idle record and existing absolute 12-hour expiry govern access. Logout invalidates the active login; other devices retain independent sessions. Existing sessions must sign in again once the migration is deployed. Active exam deadlines continue through logout; saved answers can be resumed before the deadline under the existing exam rules.
+
+Staff may save an empty exam set draft, reopen and edit it, and explicitly publish it only when at least one published exam is included and all included exams are published. Only published sets appear in the public/student catalogue. Published or attempted content remains subject to the existing integrity safeguards.
+
+Admin alone may access the read-only **Audit** tab and API. Successful human-initiated management creates, edits, deletes, publication changes and category assignments are recorded transactionally; account signup/recovery and manual financial/settings operations are included. Store ID, action, entity type/ID, descriptive summary, immutable actor ID/label/role and UTC timestamp. Never log passwords, tokens, image data, question text or answer keys. Failed operations roll back the audit entry; historical entries survive record/account deletion. Automated exam answer and provider events retain their dedicated domain logs. Audit history begins when this feature is deployed; no historical backfill.
