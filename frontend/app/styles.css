@@ -366,3 +366,13 @@ select:focus{outline:2px solid #4d67e84d}
 .payment-finance-admin .table-scroll{margin-top:10px}
 .payment-finance-admin .table-scroll th,.payment-finance-admin .table-scroll td{white-space:normal}
 @media(max-width:640px){.payment-finance-form{grid-template-columns:1fr;padding:12px}.payment-finance-tabs button{flex:1 1 28%}}
+
+/* Shared configurable lists: let wide tables scroll inside their cards. */
+.configurable-table-toolbar{display:flex;justify-content:flex-end;margin:8px 0 12px}
+.configurable-table-toolbar .secondary{min-height:36px}
+.configurable-table td:first-child{width:auto;min-width:0}
+.configurable-table th,.configurable-table td{padding:10px 9px;vertical-align:middle}
+.configurable-table th{white-space:nowrap}
+.configurable-table td{min-width:64px}
+.configurable-table .staff-actions,.configurable-table .admin-user-actions{min-width:max-content}
+@media(max-width:540px){.configurable-table-toolbar .secondary{width:auto}.admin-column-picker{gap:10px 12px}}

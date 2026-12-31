@@ -450,9 +450,15 @@ accounts can still sign in without filling the new fields. Take a verified
 database backup before hosted migration.
 
 
+### Dashboard navigation and configurable lists
+
+Admins have independent **Users**, **Settings** and **Payments** tabs. Users contains account management only. Settings groups authentication flags (`enable_otp`, `enable_captcha`) and payment configuration (`is_payment_enabled`, provider). Payments contains order recovery and financial operations. Teachers retain the shared Subjects, Exams, Exam categories, Exam sets and Catalogue dashboards, not admin settings or payment management.
+
+Select **Columns** on any management list (including both Catalogue views and all Payments tables) to choose visible fields. The selection is independent for each list, stored locally in the current browser, and can be restored to defaults. At least one field must remain selected; re-enable Actions to restore row controls after hiding that column. Student payment history uses the same selector. These preferences never change data or permissions. Run the preference regression tests with Node 22.18+ using `cd frontend && node --test tests/column-preferences.test.mjs`.
+
 ### Optional authentication security (test environment)
 
-From **User management → Authentication security**, an admin may independently set
+From **Settings → Authentication security**, an admin may independently set
 `enable_otp` and `enable_captcha` after confirming their password.
 Both are initially false; update through the admin UI, never from a public client.
 Enabling a flag requires corresponding provider credentials in the backend environment.
@@ -522,7 +528,7 @@ Deploy/restart the backend after setting both required variables. Its startup mi
 
 ### Edit, delete and recover admin accounts
 
-Sign in as an administrator and open **User management → Accounts**. Accounts are ordered Admin, Teacher, Student. **Edit** can change email, username, role or set a replacement password (minimum 12 characters), for instance resetting the original admin account using a working backup admin login. Leave New password blank to keep it unchanged. The edited account's existing sessions are invalidated, and the new credentials work immediately. **Delete** permanently removes only accounts without linked authored exams, student attempts or course enrollments; accounts with linked records cannot be deleted. An administrator cannot delete or demote their own account. Delete has a separate confirmation step.
+Sign in as an administrator and open **Users**. Accounts are ordered Admin, Teacher, Student. **Edit** can change email, username, role or set a replacement password (minimum 12 characters), for instance resetting the original admin account using a working backup admin login. Leave New password blank to keep it unchanged. The edited account's existing sessions are invalidated, and the new credentials work immediately. **Delete** permanently removes only accounts without linked authored exams, student attempts or course enrollments; accounts with linked records cannot be deleted. An administrator cannot delete or demote their own account. Delete has a separate confirmation step.
 
 
 ### Admin Users screen layout
@@ -537,7 +543,7 @@ Admin/teacher catalogues open into their respective **lists**. Select **Create C
 
 ## Payment gateway setup (initial test-mode rollout)
 
-**New checkout is OFF by default.** Admin → **Payment settings** contains an `is_payment_enabled` switch and a provider dropdown. You can switch between the two implemented adapters, **Razorpay** and **Cashfree**, without editing code. The server does not store payment keys in the database. Any new, unsupported provider still needs an adapter implementing the common order/verification/webhook contract.
+**New checkout is OFF by default.** Admin → **Settings → Payment settings** contains an `is_payment_enabled` switch and a provider dropdown. You can switch between the two implemented adapters, **Razorpay** and **Cashfree**, without editing code. The server does not store payment keys in the database. Any new, unsupported provider still needs an adapter implementing the common order/verification/webhook contract.
 
 1. On the Railway **exam-backend** service, configure **one provider's** test credentials as environment variables:
    - **Razorpay:** `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`. Enable automatic payment capture for that account.
@@ -546,7 +552,7 @@ Admin/teacher catalogues open into their respective **lists**. Select **Create C
    - Razorpay: `https://exam-frontend-production-612c1095.up.railway.app/api/payments/webhooks/razorpay` and events **payment.captured** and **order.paid**.
    - Cashfree: `https://exam-frontend-production-612c1095.up.railway.app/api/payments/webhooks/cashfree` and the **PAYMENT_SUCCESS_WEBHOOK** event.
    Use the gateway's appropriate test or production environment and do not expose webhook signing secrets.
-3. In Admin → Payment settings, select the provider and enable `is_payment_enabled`. If required keys are absent, the backend refuses to enable checkout.
+3. In Admin → Settings → Payment settings, select the provider and enable `is_payment_enabled`. If required keys are absent, the backend refuses to enable checkout.
 4. Create a published, **paid** exam set with at least one exam and an original price of at least ₹1; optional discount price is used at checkout. In a separate student account, click **Pay securely & unlock**. Test successful, failed, closed, delayed and duplicated callback flows; verify that only provider-confirmed paid orders grant course enrollment, and paid exams unlock.
 5. Keep checkout disabled until merchant KYC/onboarding, bank settlement, authorized domain, refunds/cancellations, chargebacks, GST/invoice policies, monitoring and a tested backup/reconciliation procedure are ready.
 
@@ -569,7 +575,7 @@ The checkout reliability layer now includes:
 - **Automatic reconciliation:** a FastAPI background worker checks both due webhooks and old pending/uncertain orders every 30 seconds by default. PostgreSQL `FOR UPDATE SKIP LOCKED` prevents concurrent workers claiming the same record. Errors are rescheduled with bounded exponential backoff and jitter.
 - **Confirmed fulfillment:** the provider is queried for captured/paid status, matching order, currency and snapshotted amount. Only then do one DB transaction create the enrollment and mark the payment paid.
 - **Hanging payments:** unresolved creation is looked up with the original merchant order/receipt. Verified Cashfree terminal expiry can close the order. Unknown states instead become `review` and block new charges until a provider lookup or operator investigation resolves them. Never treat age alone as proof of failure.
-- **Admin recovery:** Admin → Payment settings → Payment recovery lists recent orders and supports **Recheck provider** for unsettled transactions. This only reads the provider; it cannot force mark a payment paid or create another charge.
+- **Admin recovery:** Admin → Payments → Payment recovery lists recent orders and supports **Recheck provider** for unsettled transactions. This only reads the provider; it cannot force mark a payment paid or create another charge.
 - **Tests:** mocked provider/order APIs, HMAC webhook signatures, duplicate callbacks, checkout key reuse, uncertain creation recovery, entitlement uniqueness and migration checks.
 
 **Safety:** `is_payment_enabled` remains OFF by default. Merchant sandbox integration and operational checks are mandatory before enabling real payment collection. Review orders may require manual provider-dashboard investigation; the system intentionally does not automatically mark an ambiguous Razorpay payment as failed or permit a second charge. Refunds/disputes, financial ledger, live settlement matching and commercial compliance are separate later phases.
@@ -579,7 +585,7 @@ The checkout reliability layer now includes:
 
 ### Phase 2 — Financial operations and customer support
 
-Phase 2 introduces an operator-facing **Financial operations** section beneath Admin → Payment settings.
+Phase 2 introduces an operator-facing **Financial operations** section under Admin → Payments.
 
 - **Accounting:** each provider-verified captured payment posts an equal INR-paise debit to `gateway_clearing` and credit to `exam_sales`. Each provider-confirmed refund posts an equal debit to `sales_refunds` and credit to `gateway_clearing`. A unique journal source prevents repeated postings after retried callbacks. The journal, payment state, enrollment, audit record and outbox entry participate in the same database transaction.
 - **Refund registration:** initiate the refund yourself in the merchant provider dashboard. Enter the resulting provider-issued refund reference, amount and reason under Admin → Financial operations → Refunds; the app checks Razorpay or Cashfree's API before marking the refund `succeeded`. **The app does not initiate refunds or reverse customer access automatically.** Partial refunds are allowed up to the verified captured amount, and duplicate references are rejected or returned idempotently.

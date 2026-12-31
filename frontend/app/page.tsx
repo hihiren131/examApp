@@ -4,21 +4,13 @@ import { api } from "@/lib/api";
 import { PublicCatalogue, StudentPortal, type CatalogueTarget } from "./components/Catalogue";
 import StaffDashboard from "./components/StaffDashboard";
 import SignupForm from "./components/SignupForm";
-import { Captcha, PasswordRecovery, SecurityAdmin, SecuritySettings } from "./components/AuthSecurity";
-import PaymentAdmin from "./components/PaymentAdmin";
+import { Captcha, PasswordRecovery, SecuritySettings } from "./components/AuthSecurity";
+import ConfigurableTable from "./components/ConfigurableTable";
 
 type Role = "admin" | "teacher" | "student";
 type User = { id: number; email: string; username: string | null; role: Role };
 const roles: Role[] = ["admin", "teacher", "student"];
 const labels: Record<Role, string> = { admin: "Admin", teacher: "Teacher", student: "Student" };
-type UserColumn = "id" | "username" | "email" | "role" | "actions";
-const userColumnLabels: Record<UserColumn,string> = {
-  id:"User ID", username:"Username", email:"Email", role:"Role", actions:"Actions",
-};
-const userColumnOptions: UserColumn[] = ["id","username","email","role","actions"];
-const defaultUserColumns: UserColumn[] = ["username","email","role","actions"];
-const userColumnsStorageKey = "examapp.admin.user-columns.v1";
-
 function AdminDashboard({ user }: { user: User }) {
   const [users, setUsers] = useState<User[]>([]);
   const [email, setEmail] = useState("");
@@ -26,8 +18,6 @@ function AdminDashboard({ user }: { user: User }) {
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("student");
   const [createOpen, setCreateOpen] = useState(false);
-  const [columnOpen, setColumnOpen] = useState(false);
-  const [visibleColumns, setVisibleColumns] = useState<UserColumn[]>(defaultUserColumns);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState("");
@@ -40,27 +30,6 @@ function AdminDashboard({ user }: { user: User }) {
   const [removing, setRemoving] = useState<User | null>(null);
   const roleOrder: Record<Role, number> = {admin:0, teacher:1, student:2};
   const orderedUsers = [...users].sort((a,b)=>roleOrder[a.role]-roleOrder[b.role] || a.email.localeCompare(b.email));
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(userColumnsStorageKey);
-      if (raw) {
-        const stored: unknown = JSON.parse(raw);
-        if (Array.isArray(stored)) {
-          const safe = userColumnOptions.filter(column=>stored.includes(column));
-          if (safe.length) setVisibleColumns(safe);
-        }
-      }
-    } catch { /* Private browsing or invalid preferences: keep the defaults. */ }
-  }, []);
-  function toggleColumn(column:UserColumn) {
-    setVisibleColumns(current=>{
-      if(current.includes(column)&&current.length===1)return current;
-      const next=userColumnOptions.filter(c=>c===column?!current.includes(column):current.includes(c));
-      try { window.localStorage.setItem(userColumnsStorageKey,JSON.stringify(next)); }
-      catch { /* Preference still works for this session. */ }
-      return next;
-    });
-  }
   function closeCreate() {
     if(busy)return;
     setCreateOpen(false);setPassword("");setNotice(null);
@@ -123,35 +92,25 @@ function AdminDashboard({ user }: { user: User }) {
   return <>
     <div className="intro">
       <h1>User management</h1>
-      <p className="sub">Create and view admin, teacher and student accounts.</p>
+      <p className="sub">Create, view, edit and delete admin, teacher and student accounts.</p>
     </div>
-    <SecurityAdmin/>
-    <PaymentAdmin/>
     <section className="section-card admin-users-section">
       <div className="admin-users-toolbar">
         <div className="section-heading"><h2>Users</h2><span className="count">{users.length}</span></div>
         <div className="admin-user-actions">
-          <button type="button" className="secondary" onClick={()=>setColumnOpen(v=>!v)} aria-expanded={columnOpen} aria-controls="user-column-options">Columns</button>
           <button type="button" className="secondary" onClick={()=>void loadUsers()} disabled={loading||busy}>Refresh</button>
-          <button type="button" className="primary" onClick={()=>{setCreateOpen(true);setColumnOpen(false);setNotice(null);}}>+ Create User</button>
+          <button type="button" className="primary" onClick={()=>{setCreateOpen(true);setNotice(null);}}>+ Create User</button>
         </div>
       </div>
-      {columnOpen && <fieldset className="admin-column-picker" id="user-column-options">
-        <legend>Choose visible columns</legend>
-        {userColumnOptions.map(column=><label key={column} className="admin-column-option">
-          <input type="checkbox" checked={visibleColumns.includes(column)} disabled={visibleColumns.length===1&&visibleColumns.includes(column)} onChange={()=>toggleColumn(column)}/>
-          <span>{userColumnLabels[column]}</span>
-        </label>)}
-        <button type="button" className="secondary" onClick={()=>{setVisibleColumns(defaultUserColumns);try{window.localStorage.setItem(userColumnsStorageKey,JSON.stringify(defaultUserColumns));}catch{/* optional storage */}}}>Restore defaults</button>
-      </fieldset>}
       {notice && !createOpen && <p className={notice.error ? "message" : "message success"} role={notice.error ? "alert" : "status"}>{notice.message}</p>}
       {loading ? <p className="sub" role="status">Loading users…</p> : listError ? <p className="message" role="alert">{listError}</p> :
-        <div className="table-scroll"><table className="admin-user-table"><thead><tr>{visibleColumns.map(column=><th key={column} scope="col">{userColumnLabels[column]}</th>)}</tr></thead><tbody>
-          {orderedUsers.map(account=><tr key={account.id}>{visibleColumns.map(column=><td key={column}>
-            {column==="id"?account.id:column==="username"?(account.username||"—"):column==="email"?<>{account.email}{account.id===user.id&&<small className="you"> (you)</small>}</>:column==="role"?<span className={`role-badge ${account.role}`}>{labels[account.role]}</span>:
-            <div className="admin-user-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>beginEdit(account)}>Edit</button><button type="button" className="secondary" disabled={busy||account.id===user.id} onClick={()=>{setEditing(null);setRemoving(account);setNotice(null);}}>Delete</button></div>}
-          </td>)}</tr>)}
-        </tbody></table>{users.length===0&&<p className="sub">No accounts found.</p>}</div>}
+        <ConfigurableTable listId="users" storageKey="examapp.admin.user-columns.v1" label="Users" rows={orderedUsers} className="admin-user-table" emptyMessage="No accounts found." columns={[
+          {id:"id",label:"User ID",defaultHidden:true,render:account=>account.id},
+          {id:"username",label:"Username",render:account=>account.username||"—"},
+          {id:"email",label:"Email",render:account=><>{account.email}{account.id===user.id&&<small className="you"> (you)</small>}</>},
+          {id:"role",label:"Role",render:account=><span className={`role-badge ${account.role}`}>{labels[account.role]}</span>},
+          {id:"actions",label:"Actions",render:account=><div className="admin-user-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>beginEdit(account)}>Edit</button><button type="button" className="secondary" disabled={busy||account.id===user.id} onClick={()=>{setEditing(null);setRemoving(account);setNotice(null);}}>Delete</button></div>}
+        ]}/>}
       {createOpen && <div className="admin-modal-backdrop">
         <div className="admin-create-dialog" role="dialog" aria-modal="true" aria-labelledby="create-user-title" onKeyDown={event=>{
           if(event.key==="Escape"){event.stopPropagation();closeCreate();return;}

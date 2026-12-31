@@ -101,6 +101,10 @@ Administrators can edit another user's email, username and role, assign a replac
 The Users list displays Admin, Teacher and Student accounts in that order. User creation is launched via **Create User** in a modal dialog instead of showing registration inputs in the list view. A **Columns** menu allows admins to show/hide User ID, Username, Email, Role and Actions; at least one column remains visible and preferences persist in the current browser. Edit and Delete remain available when Actions is shown.
 
 
+### Separate admin dashboards and configurable management lists
+
+Users contains user information and CRUD only. Admin-only Settings contains all current application feature flags (OTP, CAPTCHA and payment enablement) and payment provider configuration. Admin-only Payments contains order recovery and financial operations. Teachers retain the shared content management dashboards; students cannot access any management dashboard. Every management list, including both Catalogue lists and individual finance tables, offers independently persisted browser-local column visibility, at least one visible column and restore defaults. Student payment history can also customize visibility. Hiding data or Actions changes presentation only, not permissions or stored records.
+
 ### On-demand content authoring screens
 
 Exam categories, subject catalogues, exam sets and previous papers initially show their existing lists, not an empty create form. Each has a prominent **Create Category**, **Add Subject**, **Create Exam Set** or **Add Previous Paper** action that opens a dedicated in-section editor view. The same editor is reused for Edit, and Save/Cancel returns to the list. Existing validation, publication rules and server-side authorization remain unchanged.

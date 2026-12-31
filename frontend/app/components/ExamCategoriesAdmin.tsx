@@ -1,4 +1,5 @@
 "use client";
+import ConfigurableTable from "./ConfigurableTable";
 
 import {FormEvent, useEffect, useState} from "react";
 import {api} from "@/lib/api";
@@ -88,11 +89,13 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
           <select className="staff-search" aria-label="Filter category status" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="archived">Archived</option></select>
         </div>
         {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
-        {loading?<p role="status">Loading categories…</p>:<div className="table-scroll">
-          <table className="staff-table"><thead><tr><th>Category</th><th>Status</th><th>Action</th></tr></thead><tbody>
-          {shown.map(c=><tr key={c.id}><td><strong>{c.name}</strong>{c.description&&<small>{c.description}</small>}</td><td><span className={`exam-pill ${c.active?"submitted":"in_progress"}`}>{c.active?"Active":"Archived"}</span></td><td><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>edit(c)} aria-label={"Edit "+c.name}>Edit</button><DeleteAction name={c.name} disabled={busy||loading} onConfirm={()=>void remove(c)}/></div></td></tr>)}
-          </tbody></table>{!shown.length&&<p className="sub">No matching categories.</p>}
-        </div>}
+        {loading?<p role="status">Loading categories…</p>:<ConfigurableTable listId="exam-categories" label="Exam categories" rows={shown} className="staff-table" emptyMessage="No matching categories." columns={[
+          {id:"id",label:"ID",defaultHidden:true,render:c=>c.id},
+          {id:"name",label:"Category",render:c=><strong>{c.name}</strong>},
+          {id:"description",label:"Description",render:c=>c.description||"—"},
+          {id:"status",label:"Status",render:c=><><span className={`exam-pill ${c.active?"submitted":"in_progress"}`}>{c.active?"Active":"Archived"}</span></>},
+          {id:"actions",label:"Action",render:c=><><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>edit(c)} aria-label={"Edit "+c.name}>Edit</button><DeleteAction name={c.name} disabled={busy||loading} onConfirm={()=>void remove(c)}/></div></>}
+        ]}/>}
       </section>}
     </div>
   </div>;

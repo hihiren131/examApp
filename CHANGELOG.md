@@ -16,6 +16,8 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Separated admin Users, Settings (all feature flags and payment provider), and Payments (recovery and finance). Extended one reusable, browser-persisted column selector to all management lists and student payment history; preserved existing user column preferences and role restrictions. No API or schema change.
+
 - Added Phase 2 financial controls: balanced capture and refund journals, provider-verified refund tracking, dispute case records, unverified settlement entries, payment audit history and transactional internal outbox.
 - Added student payment support cases and Admin finance sections for refunds, disputes, settlement evidence, operational alerts, support case handling and outbox inspection.
 - Added non-destructive migration `0012_finance_controls`, an audit-safe refund reconciliation tick and mocked-provider financial accounting tests. Automatic bank settlement confirmation, direct refund initiation, and notification delivery remain outside this release; checkout stays disabled.

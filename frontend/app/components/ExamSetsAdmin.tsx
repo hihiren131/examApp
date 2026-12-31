@@ -1,4 +1,5 @@
 "use client";
+import ConfigurableTable from "./ConfigurableTable";
 
 import {useEffect, useState} from "react";
 import {api} from "@/lib/api";
@@ -88,8 +89,19 @@ export default function ExamSetsAdmin({active}:{active:boolean}){
     {!data?<p role="status">Loading exam sets…</p>:<div className="catalogue-admin-courses set-admin-list-first">
       {!editorOpen?<div className="set-admin-sidebar">
         <section className="section-card"><div className="staff-heading"><h2>All exam sets</h2></div>
-          {!data.courses.length&&<p className="sub">No exam sets yet. Create your first set.</p>}
-          {data.courses.map(c=><div className="catalogue-admin-row" key={c.id}><div><strong>{c.title}</strong><small>{data.categories.find(x=>x.id===c.category_id)?.name} · {c.access_type==="free"?"Free":"Paid"} · {c.exam_ids.length} exams · {c.published?"Published":"Draft"}</small></div><div className="staff-actions"><button className="secondary" disabled={disabled} onClick={()=>edit(c)}>Edit</button><DeleteAction name={c.title} disabled={disabled} onConfirm={()=>void remove(c)} detail="Individual exams will remain. / વ્યક્તિગત પરીક્ષાઓ યથાવત રહેશે."/></div></div>)}
+          <ConfigurableTable listId="exam-sets" label="Exam sets" rows={data.courses} className="staff-table" emptyMessage="No exam sets yet. Create your first set." columns={[
+          {id:"id",label:"ID",defaultHidden:true,render:c=>c.id},
+          {id:"title",label:"Exam set",render:c=><strong>{c.title}</strong>},
+          {id:"description",label:"Description",defaultHidden:true,render:c=>c.description||"—"},
+          {id:"category",label:"Category",render:c=>data.categories.find(x=>x.id===c.category_id)?.name??"—"},
+          {id:"access",label:"Access",render:c=>c.access_type==="free"?"Free":"Paid"},
+          {id:"exams",label:"Exams",render:c=>c.exam_ids.length},
+          {id:"price",label:"Price (₹)",defaultHidden:true,render:c=>c.price_paise==null?"—":(c.price_paise/100).toFixed(2)},
+          {id:"sale-price",label:"Sale price (₹)",defaultHidden:true,render:c=>c.sale_price_paise==null?"—":(c.sale_price_paise/100).toFixed(2)},
+          {id:"tags",label:"Tags",defaultHidden:true,render:c=>c.tags?.join(", ")||"—"},
+          {id:"status",label:"Status",render:c=>c.published?"Published":"Draft"},
+          {id:"actions",label:"Actions",render:c=><div className="staff-actions"><button className="secondary" disabled={disabled} onClick={()=>edit(c)}>Edit</button><DeleteAction name={c.title} disabled={disabled} onConfirm={()=>void remove(c)} detail="Individual exams will remain. / વ્યક્તિગત પરીક્ષાઓ યથાવત રહેશે."/></div>}
+        ]}/>
         </section>
       </div>:<div className="set-admin-editor-page"><button type="button" className="exam-link" disabled={disabled} onClick={closeEditor}>← All exam sets</button><section className="section-card set-preview"><h2>Catalogue preview</h2><SetCard course={preview} category={category} exams={data.exams}/></section>
       <section className="section-card"><h2>{locked?"Edit published set presentation":id?"Edit exam set":"Create exam set"}</h2>

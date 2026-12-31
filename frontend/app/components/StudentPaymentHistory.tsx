@@ -1,4 +1,5 @@
 "use client";
+import ConfigurableTable from "./ConfigurableTable";
 import {FormEvent,useEffect,useState} from "react";
 import {api} from "@/lib/api";
 type Purchase={
@@ -40,23 +41,19 @@ export default function StudentPaymentHistory(){
       <button type="button" className="secondary" onClick={()=>void load()} disabled={loading}>Refresh</button></div>
     {error&&<p role="alert" className="message">{error}</p>}
     {notice&&<p role="status" className="message success">{notice}</p>}
-    {loading?<p role="status">Loading your payments…</p>:orders.length===0?
-      <p className="sub">No paid exam-set checkout attempts yet.</p>:
-      <div className="table-scroll"><table><thead><tr>
-        <th>Order</th><th>Exam set</th><th>Amount</th><th>Payment status</th><th>Refunds</th><th>Support</th>
-      </tr></thead><tbody>
-        {orders.map(order=><tr key={order.id}>
-          <td><code title={order.id}>{order.id.slice(0,8)}…</code></td>
-          <td>#{order.course_id}</td><td>{money(order.amount_paise)}</td>
-          <td>{order.status}</td>
-          <td>{order.refunds.length?order.refunds.map(r=><div key={r.id}>{money(r.amount_paise)} — {r.status}</div>):"—"}</td>
-          <td><div>{order.support_cases.map(c=><div key={c.id}>{c.status}</div>)}</div>
+    {loading?<p role="status">Loading your payments…</p>:
+      <ConfigurableTable listId="student-payment-history" label="My payments" rows={orders} emptyMessage="No paid exam-set checkout attempts yet." columns={[
+          {id:"order",label:"Order",render:order=><><code title={order.id}>{order.id.slice(0,8)}…</code></>},
+          {id:"exam-set",label:"Exam set",render:order=><>#{order.course_id}</>},
+          {id:"amount",label:"Amount",render:order=><>{money(order.amount_paise)}</>},
+          {id:"status",label:"Payment status",render:order=><>{order.status}</>},
+          {id:"refunds",label:"Refunds",render:order=><>{order.refunds.length?order.refunds.map(r=><div key={r.id}>{money(r.amount_paise)} — {r.status}</div>):"—"}</>},
+          {id:"support",label:"Support",render:order=><><div>{order.support_cases.map(c=><div key={c.id}>{c.status}</div>)}</div>
             <button type="button" className="secondary" onClick={()=>{setReportOrder(order.id);setDescription("");setNotice("");}}>
               Report issue
             </button>
-          </td>
-        </tr>)}
-      </tbody></table></div>}
+          </>}
+        ]}/>}
     {reportOrder&&<form className="payment-support-form" onSubmit={report}>
       <h3>Report an issue with order {reportOrder.slice(0,8)}</h3>
       <label htmlFor="payment-history-issue">Describe the problem</label>

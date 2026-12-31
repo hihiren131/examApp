@@ -1,6 +1,9 @@
 "use client";
+import ConfigurableTable from "./ConfigurableTable";
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import {SecurityAdmin} from "./AuthSecurity";
+import PaymentAdmin, {PaymentSettings} from "./PaymentAdmin";
 import CatalogueAdmin from "./CatalogueAdmin";
 import DeleteAction from "./DeleteAction";
 import ExamCategoriesAdmin from "./ExamCategoriesAdmin";
@@ -59,7 +62,12 @@ function SubjectDashboard({active}:{active:boolean}){
         <div className="staff-actions"><button className="primary" disabled={busy}>{busy?"Saving…":editing===null?"Add subject":"Update subject"}</button><button type="button" className="secondary" onClick={reset} disabled={busy}>Cancel</button></div></form><NoticeBox notice={notice}/>
       </section>}
       {!subjectFormOpen&&<section className="section-card"><NoticeBox notice={notice}/><div className="staff-heading"><h2>Subject catalogue <span className="count">{subjects.length}</span></h2><input aria-label="Search subjects" placeholder="Search subjects" value={query} onChange={e=>setQuery(e.target.value)} className="staff-search"/></div>
-        {loading?<p role="status">Loading subjects…</p>:<div className="table-scroll"><table className="staff-table"><thead><tr><th>Subject</th><th>Actions</th></tr></thead><tbody>{subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).map(s=><tr key={s.id}><td><strong>{s.name}</strong>{s.description&&<small>{s.description}</small>}</td><td><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>{setEditing(s.id);setName(s.name);setDescription(s.description);setSubjectFormOpen(true);setNotice(null);}}>Edit</button><DeleteAction name={s.name} disabled={busy||loading} onConfirm={()=>void remove(s)}/></div></td></tr>)}</tbody></table>{!subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase())).length&&<p className="sub">No matching subjects.</p>}</div>}
+        {loading?<p role="status">Loading subjects…</p>:<ConfigurableTable listId="subjects" label="Subjects" rows={subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase()))} className="staff-table" emptyMessage="No matching subjects." columns={[
+          {id:"id",label:"ID",defaultHidden:true,render:s=>s.id},
+          {id:"name",label:"Subject",render:s=><strong>{s.name}</strong>},
+          {id:"description",label:"Description",render:s=>s.description||"—"},
+          {id:"actions",label:"Actions",render:s=><><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>{setEditing(s.id);setName(s.name);setDescription(s.description);setSubjectFormOpen(true);setNotice(null);}}>Edit</button><DeleteAction name={s.name} disabled={busy||loading} onConfirm={()=>void remove(s)}/></div></>}
+        ]}/>}
       </section>}
     </div>
   </div>;
@@ -207,17 +215,35 @@ function ExamDashboard({active}:{active:boolean}){
   return <div><div className="staff-heading"><div><h1>Exams</h1><p className="sub">Create, edit and publish subject-based examinations.</p></div><button className="primary" disabled={loading||opening} onClick={()=>setEditor({initial:null})}>+ Create exam</button></div>
     <NoticeBox notice={notice}/><div className="staff-totals"><div><strong>{exams.length}</strong><span>Total exams</span></div><div><strong>{exams.filter(e=>!e.published).length}</strong><span>Drafts</span></div><div><strong>{exams.filter(e=>e.published).length}</strong><span>Published</span></div></div>
     <section className="section-card"><div className="staff-heading"><h2>Exam catalogue</h2><div className="staff-actions"><input aria-label="Search exams" className="staff-search" placeholder="Search exams" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Exam category" className="staff-search" value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">All categories</option>{setup.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><select aria-label="Exam status" className="staff-search" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select><button className="secondary" disabled={loading||opening} onClick={load}>Refresh</button></div></div>
-      {loading?<p role="status">Loading exams…</p>:<div className="table-scroll"><table className="staff-table exam-catalogue"><thead><tr><th>Exam</th><th>Category</th><th>Access</th><th>Status</th><th>Duration</th><th>Questions</th><th>Marks</th><th>Attempts</th><th>Action</th></tr></thead><tbody>{shown.map(e=><tr key={e.id}><td><strong>{e.title}</strong><small>{e.section_count} sections</small></td><td>{e.category_name??"Uncategorized"}{e.sets?.length>0&&<small>{e.sets.map(c=>c.title).join(", ")}</small>}</td><td>{e.exam_type_name}</td><td><span className={`exam-pill ${e.published?"submitted":"in_progress"}`}>{e.published?"Published":"Draft"}</span></td><td>{e.duration_minutes} min</td><td>{e.question_count}</td><td>{e.maximum_marks}</td><td>{e.attempt_count}</td><td><div className="staff-actions"><button className="secondary" disabled={opening} onClick={()=>void open(e.id)}>{e.published?"View":"Edit"}</button><DeleteAction name={e.title} disabled={opening||loading} onConfirm={()=>void remove(e)} detail="The exam’s questions will also be deleted. / પરીક્ષાના પ્રશ્નો પણ કાઢી નાખવામાં આવશે."/></div></td></tr>)}</tbody></table>{!shown.length&&<p className="sub">No matching exams. Create a draft to get started.</p>}</div>}
+      {loading?<p role="status">Loading exams…</p>:<ConfigurableTable listId="exams" label="Exams" rows={shown} className="staff-table exam-catalogue" emptyMessage="No matching exams. Create a draft to get started." columns={[
+          {id:"id",label:"ID",defaultHidden:true,render:e=>e.id},
+          {id:"description",label:"Description",defaultHidden:true,render:e=>e.description||"—"},
+          {id:"title",label:"Exam",render:e=><strong>{e.title}</strong>},
+          {id:"sections",label:"Sections",render:e=>e.section_count},
+          {id:"category",label:"Category",render:e=>e.category_name??"Uncategorized"},
+          {id:"sets",label:"Exam sets",render:e=>e.sets?.map(c=>c.title).join(", ")||"—"},
+          {id:"access",label:"Access",render:e=><>{e.exam_type_name}</>},
+          {id:"status",label:"Status",render:e=><><span className={`exam-pill ${e.published?"submitted":"in_progress"}`}>{e.published?"Published":"Draft"}</span></>},
+          {id:"duration",label:"Duration",render:e=><>{e.duration_minutes} min</>},
+          {id:"questions",label:"Questions",render:e=><>{e.question_count}</>},
+          {id:"marks",label:"Marks",render:e=><>{e.maximum_marks}</>},
+          {id:"attempts",label:"Attempts",render:e=><>{e.attempt_count}</>},
+          {id:"actions",label:"Action",render:e=><><div className="staff-actions"><button className="secondary" disabled={opening} onClick={()=>void open(e.id)}>{e.published?"View":"Edit"}</button><DeleteAction name={e.title} disabled={opening||loading} onConfirm={()=>void remove(e)} detail="The exam’s questions will also be deleted. / પરીક્ષાના પ્રશ્નો પણ કાઢી નાખવામાં આવશે."/></div></>}
+        ]}/>}
     </section></div>;
 }
 
+type StaffTab = "users"|"subjects"|"exams"|"catalogue"|"sets"|"categories"|"settings"|"payments";
+
 export default function StaffDashboard({role,users}:{role:"admin"|"teacher";users?:ReactNode}){
-  const [tab,setTab]=useState<"users"|"subjects"|"exams"|"catalogue"|"sets"|"categories">(role==="admin"?"users":"exams");
+  const [tab,setTab]=useState<StaffTab>(role==="admin"?"users":"exams");
   // Keep visited panels mounted so switching tabs doesn't discard unsaved editor state.
   const [visited,setVisited]=useState<string[]>([tab]);
-  function change(next:"users"|"subjects"|"exams"|"catalogue"|"sets"|"categories"){setTab(next);setVisited(v=>v.includes(next)?v:[...v,next]);}
-  return <><nav className="staff-tabs" aria-label="Staff navigation">{role==="admin"&&<button className={tab==="users"?"active":""} onClick={()=>change("users")}>Users</button>}<button className={tab==="subjects"?"active":""} onClick={()=>change("subjects")}>Subjects</button><button className={tab==="exams"?"active":""} onClick={()=>change("exams")}>Exams</button><button className={tab==="categories"?"active":""} onClick={()=>change("categories")}>Exam categories</button><button className={tab==="sets"?"active":""} onClick={()=>change("sets")}>Exam sets</button><button className={tab==="catalogue"?"active":""} onClick={()=>change("catalogue")}>Catalogue</button></nav>
+  function change(next:StaffTab){setTab(next);setVisited(v=>v.includes(next)?v:[...v,next]);}
+  return <><nav className="staff-tabs" aria-label="Staff navigation">{role==="admin"&&<button className={tab==="users"?"active":""} onClick={()=>change("users")}>Users</button>}<button className={tab==="subjects"?"active":""} onClick={()=>change("subjects")}>Subjects</button><button className={tab==="exams"?"active":""} onClick={()=>change("exams")}>Exams</button><button className={tab==="categories"?"active":""} onClick={()=>change("categories")}>Exam categories</button><button className={tab==="sets"?"active":""} onClick={()=>change("sets")}>Exam sets</button><button className={tab==="catalogue"?"active":""} onClick={()=>change("catalogue")}>Catalogue</button>{role==="admin"&&<><button className={tab==="settings"?"active":""} onClick={()=>change("settings")}>Settings</button><button className={tab==="payments"?"active":""} onClick={()=>change("payments")}>Payments</button></>}</nav>
     {role==="admin"&&visited.includes("users")&&<div hidden={tab!=="users"}>{users}</div>}
+    {role==="admin"&&visited.includes("settings")&&<div hidden={tab!=="settings"}><div className="staff-heading"><h1>Settings</h1></div><SecurityAdmin/><PaymentSettings/></div>}
+    {role==="admin"&&visited.includes("payments")&&<div hidden={tab!=="payments"}><PaymentAdmin/></div>}
     {visited.includes("catalogue")&&<div hidden={tab!=="catalogue"}><CatalogueAdmin active={tab==="catalogue"}/></div>}
     {visited.includes("categories")&&<div hidden={tab!=="categories"}><ExamCategoriesAdmin active={tab==="categories"} role={role}/></div>}
     {visited.includes("sets")&&<div hidden={tab!=="sets"}><ExamSetsAdmin active={tab==="sets"}/></div>}

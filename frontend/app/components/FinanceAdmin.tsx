@@ -1,4 +1,5 @@
 "use client";
+import ConfigurableTable from "./ConfigurableTable";
 import {FormEvent,useEffect,useState} from "react";
 import {api} from "@/lib/api";
 
@@ -112,13 +113,14 @@ export default function FinanceAdmin(){
       </div>}
       {panel==="ledger"&&<>
         <p className="sub">Captured payments and verified refunds produce balanced debit/credit journal pairs. Provider fees and tax settlement postings are not yet independently certified.</p>
-        <div className="table-scroll"><table><thead><tr><th>Order</th><th>Event</th><th>Debit</th><th>Credit</th><th>Check</th><th>Postings</th></tr></thead><tbody>
-          {journals.map(j=><tr key={j.id}><td>{j.order_id.slice(0,8)}</td>
-            <td>{j.source_type}</td><td>{fmt(j.debit_paise)}</td><td>{fmt(j.credit_paise)}</td>
-            <td>{j.balanced?"Balanced":"Needs review"}</td>
-            <td>{j.postings.map((x,i)=><div key={i}>{x.side}: {x.account} — {fmt(x.amount_paise)}</div>)}</td>
-          </tr>)}
-        </tbody></table></div>
+        <ConfigurableTable listId="finance-ledger" label="Payment ledger" rows={journals} columns={[
+          {id:"order",label:"Order",render:j=><>{j.order_id.slice(0,8)}</>},
+          {id:"event",label:"Event",render:j=><>{j.source_type}</>},
+          {id:"debit",label:"Debit",render:j=><>{fmt(j.debit_paise)}</>},
+          {id:"credit",label:"Credit",render:j=><>{fmt(j.credit_paise)}</>},
+          {id:"check",label:"Check",render:j=><>{j.balanced?"Balanced":"Needs review"}</>},
+          {id:"postings",label:"Postings",render:j=><>{j.postings.map((x,i)=><div key={i}>{x.side}: {x.account} — {fmt(x.amount_paise)}</div>)}</>}
+        ]}/>
       </>}
       {panel==="refunds"&&<>
         <p className="sub">Issue the refund in the payment provider's dashboard first. This form registers its reference; only provider confirmation marks it complete. No refund is executed by this form.</p>
@@ -132,12 +134,15 @@ export default function FinanceAdmin(){
           <label>Reason<input required minLength={8} maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></label>
           <button type="submit" className="primary" disabled={busy}>{busy?"Saving…":"Record external refund"}</button>
         </form>
-        <div className="table-scroll"><table><thead><tr><th>Order</th><th>Amount</th><th>Provider</th><th>Status</th><th>Action</th></tr></thead>
-          <tbody>{data.refunds.map(r=><tr key={r.id}><td>{r.order_id.slice(0,8)}</td><td>{fmt(r.amount_paise)}</td>
-            <td>{r.provider}</td><td>{r.status}</td><td>{["requested","pending","review"].includes(r.status)?
+        <ConfigurableTable listId="finance-refunds" label="Refunds" rows={data.refunds} columns={[
+          {id:"order",label:"Order",render:r=><>{r.order_id.slice(0,8)}</>},
+          {id:"amount",label:"Amount",render:r=><>{fmt(r.amount_paise)}</>},
+          {id:"provider",label:"Provider",render:r=><>{r.provider}</>},
+          {id:"status",label:"Status",render:r=><>{r.status}</>},
+          {id:"actions",label:"Action",render:r=><>{["requested","pending","review"].includes(r.status)?
               <button type="button" className="secondary" disabled={busy} onClick={()=>void run(()=>
-                api("/admin/payments/refunds/"+r.id+"/verify",{method:"POST"}),"Refund status checked against provider.")}>Verify refund</button>:"—"}</td>
-          </tr>)}</tbody></table></div>
+                api("/admin/payments/refunds/"+r.id+"/verify",{method:"POST"}),"Refund status checked against provider.")}>Verify refund</button>:"—"}</>}
+        ]}/>
       </>}
       {panel==="disputes"&&<>
         <p className="sub">Record a provider-dashboard dispute for investigation. Operator reports are explicitly unverified and do not automatically revoke access.</p>
@@ -149,8 +154,11 @@ export default function FinanceAdmin(){
           <label>Evidence note<input maxLength={400} value={reason} onChange={e=>setReason(e.target.value)}/></label>
           <button type="submit" className="primary" disabled={busy}>Record dispute</button>
         </form>
-        <div className="table-scroll"><table><thead><tr><th>Order</th><th>Amount</th><th>Status</th></tr></thead>
-          <tbody>{data.disputes.map(d=><tr key={d.id}><td>{d.order_id.slice(0,8)}</td><td>{fmt(d.amount_paise)}</td><td>{d.status}</td></tr>)}</tbody></table></div>
+        <ConfigurableTable listId="finance-disputes" label="Disputes" rows={data.disputes} columns={[
+          {id:"order",label:"Order",render:d=><>{d.order_id.slice(0,8)}</>},
+          {id:"amount",label:"Amount",render:d=><>{fmt(d.amount_paise)}</>},
+          {id:"status",label:"Status",render:d=><>{d.status}</>}
+        ]}/>
       </>}
       {panel==="settlements"&&<>
         <p className="sub">Track settlement report entries without claiming they are bank-settled. Figures must reconcile to verified provider/bank statements before financial close.</p>
@@ -165,24 +173,35 @@ export default function FinanceAdmin(){
           <label>Provider settlement reference<input maxLength={128} value={settlementId} onChange={e=>setSettlementId(e.target.value)}/></label>
           <button type="submit" className="primary" disabled={busy}>Record unverified settlement</button>
         </form>
-        <div className="table-scroll"><table><thead><tr><th>Provider</th><th>Reference</th><th>Net</th><th>Review</th></tr></thead>
-          <tbody>{data.settlements.map(s=><tr key={s.id}><td>{s.provider}</td><td>{s.reference}</td>
-            <td>{fmt(s.net_paise)}</td><td>{s.status}</td></tr>)}</tbody></table></div>
+        <ConfigurableTable listId="finance-settlements" label="Settlements" rows={data.settlements} columns={[
+          {id:"provider",label:"Provider",render:s=><>{s.provider}</>},
+          {id:"reference",label:"Reference",render:s=><>{s.reference}</>},
+          {id:"net",label:"Net",render:s=><>{fmt(s.net_paise)}</>},
+          {id:"review",label:"Review",render:s=><>{s.status}</>}
+        ]}/>
       </>}
-      {panel==="support"&&<div className="table-scroll"><table><thead><tr><th>Order</th><th>Student message</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>{support.map(c=><tr key={c.id}><td>{c.payment_order_id.slice(0,8)}</td><td>{c.description}</td>
-          <td>{c.status}</td><td><select aria-label={"Update case "+c.id} value={c.status} disabled={busy}
+      {panel==="support"&&<ConfigurableTable listId="finance-support" label="Payment support" rows={support} columns={[
+          {id:"order",label:"Order",render:c=><>{c.payment_order_id.slice(0,8)}</>},
+          {id:"message",label:"Student message",render:c=><>{c.description}</>},
+          {id:"status",label:"Status",render:c=><>{c.status}</>},
+          {id:"actions",label:"Action",render:c=><><select aria-label={"Update case "+c.id} value={c.status} disabled={busy}
             onChange={e=>void run(()=>api("/admin/payments/support/"+c.id,{
               method:"PUT",body:JSON.stringify({status:e.target.value})}),"Support case updated.")}>
             <option value="open">Open</option><option value="investigating">Investigating</option><option value="resolved">Resolved</option>
-          </select></td></tr>)}</tbody></table></div>}
-      {panel==="alerts"&&<div className="table-scroll"><table><thead><tr><th>Severity</th><th>Alert</th><th>Action</th></tr></thead>
-        <tbody>{data.alerts.map(a=><tr key={a.id}><td>{a.severity}</td><td>{a.message}</td>
-          <td><button type="button" className="secondary" disabled={busy} onClick={()=>void run(()=>
-            api("/admin/payments/alerts/"+a.id+"/acknowledge",{method:"POST"}),"Alert acknowledged.")}>Acknowledge</button></td></tr>)}</tbody></table></div>}
+          </select></>}
+        ]}/>}
+      {panel==="alerts"&&<ConfigurableTable listId="finance-alerts" label="Financial alerts" rows={data.alerts} columns={[
+          {id:"severity",label:"Severity",render:a=><>{a.severity}</>},
+          {id:"alert",label:"Alert",render:a=><>{a.message}</>},
+          {id:"actions",label:"Action",render:a=><><button type="button" className="secondary" disabled={busy} onClick={()=>void run(()=>
+            api("/admin/payments/alerts/"+a.id+"/acknowledge",{method:"POST"}),"Alert acknowledged.")}>Acknowledge</button></>}
+        ]}/>}
       {panel==="outbox"&&<><p className="sub">Durable events for future notification subscribers; this view does not mean emails or notifications have been delivered.</p>
-        <div className="table-scroll"><table><thead><tr><th>Topic</th><th>Status</th><th>Created</th></tr></thead>
-          <tbody>{events.map(e=><tr key={e.id}><td>{e.topic}</td><td>{e.status}</td><td>{e.created_at}</td></tr>)}</tbody></table></div></>}
+        <ConfigurableTable listId="finance-outbox" label="Payment outbox" rows={events} columns={[
+          {id:"topic",label:"Topic",render:e=><>{e.topic}</>},
+          {id:"status",label:"Status",render:e=><>{e.status}</>},
+          {id:"created",label:"Created",render:e=><>{e.created_at}</>}
+        ]}/></>}
     </>}
   </section>;
 }
