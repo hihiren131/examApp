@@ -582,7 +582,7 @@ def delete_user(user_id: int, admin: User = Depends(require_admin),
 
 
 from .audit_trail import record_activity, renamed, router as audit_router
-from . import exams, authoring, security, catalogue, payments, payment_finance
+from . import exams, authoring, security, catalogue, payments, payment_finance, exam_workbooks
 app.include_router(security.router)
 app.include_router(exams.router)
 app.include_router(authoring.router)

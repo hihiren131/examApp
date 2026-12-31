@@ -93,6 +93,8 @@ class ExamInput(StrictInput):
     description: str = Field(default="", max_length=3000)
     duration_minutes: int = Field(ge=1, le=1440)
     sections: list[SectionInput] = Field(default_factory=list, max_length=100)
+    # Editor-reported workflow metadata, not proof of file provenance.
+    excel_imported: bool = False
 
     @model_validator(mode="after")
     def valid_sections(self):
@@ -297,7 +299,8 @@ def create_exam(data: ExamInput, user: User = Depends(require_staff), db: Sessio
                         f'Added exam "{exam.title}" to draft exam set "{target.title}".')
     record_activity(db, user, "create", "exam", exam.id,
                     f'Created draft exam "{exam.title}"; category #{data.category_id}; '
-                    f'{len(data.sections)} sections, {sum(len(s.questions) for s in data.sections)} questions.')
+                    f'{len(data.sections)} sections, {sum(len(s.questions) for s in data.sections)} questions.'
+                    + (" Excel import used in editor." if data.excel_imported else ""))
     db.commit()
     return exam_data(db, exam)
 
@@ -324,7 +327,8 @@ def update_exam(exam_id: int, data: ExamUpdate, user: User = Depends(require_sta
     exam.revision += 1
     record_activity(db, user, "edit", "exam", exam.id,
                     f'Edited exam {renamed(old_title, exam.title)}; category #{category_id}; '
-                    f'{len(data.sections)} sections, {sum(len(s.questions) for s in data.sections)} questions; revision {exam.revision}.')
+                    f'{len(data.sections)} sections, {sum(len(s.questions) for s in data.sections)} questions; revision {exam.revision}.'
+                    + (" Excel import used in editor." if data.excel_imported else ""))
     db.commit()
     return exam_data(db, exam)
 

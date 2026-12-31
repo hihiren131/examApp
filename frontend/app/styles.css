@@ -384,3 +384,25 @@ select:focus{outline:2px solid #4d67e84d}
 .audit-table td{vertical-align:top}
 @media(max-width:760px){.audit-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.audit-filters{grid-template-columns:minmax(0,1fr)}.audit-filters .primary{margin:0}}
+
+/* Excel authoring: upload and review remain in the draft editor. */
+.exam-workbook { min-width: 0; }
+.workbook-guide { padding: 12px 14px; background: #f3f7f9; border: 1px solid #dbe5ea; border-radius: 8px; margin-bottom: 16px; font-size: 13px; }
+.workbook-guide summary { cursor: pointer; font-weight: 650; }
+.workbook-guide ul { margin: 10px 0 0; padding-left: 20px; line-height: 1.75; }
+.workbook-upload { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding: 14px; border: 1px dashed #95b8c2; border-radius: 10px; background: #f7fafb; }
+.workbook-upload > div { flex: 1; min-width: min(100%, 240px); }
+.workbook-upload input[type=file] { padding: 8px; min-height: 42px; font-size: 14px; }
+.workbook-upload .primary { width: auto; margin: 0; min-height: 42px; padding: 0 16px; }
+.workbook-errors { border: 1px solid #edc2bf; background: #fff3f2; color: #8c2424; padding: 12px 15px; border-radius: 8px; margin-top: 12px; overflow-wrap: anywhere; }
+.workbook-errors ul { padding-left: 20px; line-height: 1.65; margin-bottom: 0; max-height: 240px; overflow: auto; }
+.workbook-preview { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 18px; min-width: 0; }
+.workbook-preview .staff-actions select { width: auto; min-width: 145px; }
+.workbook-preview .staff-actions { margin: 10px 0; align-items: center; }
+.workbook-preview .staff-actions label { margin: 0; }
+.workbook-preview-table { min-width: 760px; table-layout: auto; }
+.workbook-preview-table td:first-child { min-width: 0; width: auto; }
+.workbook-preview-table td { vertical-align: top!important; white-space: normal; max-width: 420px; }
+.workbook-preview-options { min-width: 155px; line-height: 1.7; }
+.workbook-correct { color: #176a42; font-weight: 650; }
+@media(max-width:600px) { .workbook-upload .primary { width: 100%; } .exam-workbook .staff-heading > button { width: 100%; } }

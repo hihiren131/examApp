@@ -37,7 +37,8 @@ Status as of 24 December 2026. Items below are proposed priorities; no dates, co
 - [ ] Purchase/entitlement flow for paid exams, including payment reconciliation and access grants; paid exams remain locked until implemented.
 - [ ] Retake comparison and student-based leaderboard definition for exams allowing multiple attempts.
 - [x] English/Gujarati question-language selection and translation fields (seeded practice exam translated).
-- [ ] Reusable question bank, import/export or spreadsheet upload, media support. Further translation management/QA may be expanded.
+- [x] Bilingual Excel template download, question import preview and export of saved exam questions.
+- [ ] Reusable question bank, question media and further translation management/QA.
 - [ ] Extended staff results dashboard, exports, question-level analytics, audit history.
 - [ ] Mobile UI/accessibility improvements based on student feedback.
 

@@ -9,13 +9,14 @@ import CatalogueAdmin from "./CatalogueAdmin";
 import DeleteAction from "./DeleteAction";
 import ExamCategoriesAdmin from "./ExamCategoriesAdmin";
 import ExamSetsAdmin from "./ExamSetsAdmin";
+import ExamWorkbook, {WorkbookExport} from "./ExamWorkbook";
 import type {Category,Course} from "./Catalogue";
 type ExamSetup = {categories:Category[];sets:Course[]};
 
-type Subject = {id:number;name:string;description:string};
-type Option = {label:string;label_gu?:string|null;is_correct:boolean};
-type Question = {prompt:string;prompt_gu?:string|null;explanation_gu?:string|null;kind:"single"|"multiple";positive_marks:string;negative_marks:string;explanation:string;options:Option[]};
-type Section = {subject_id:number;questions:Question[];title?:string};
+export type Subject = {id:number;name:string;description:string};
+export type Option = {label:string;label_gu?:string|null;is_correct:boolean};
+export type Question = {prompt:string;prompt_gu?:string|null;explanation_gu?:string|null;kind:"single"|"multiple";positive_marks:string;negative_marks:string;explanation:string;options:Option[]};
+export type Section = {subject_id:number;questions:Question[];title?:string};
 type ExamTypeOption = {code:string;name:string;allows_retakes:boolean;requires_access:boolean};
 type Draft = {category_id:number|null;set_id:number|null;title:string;description:string;duration_minutes:string;exam_type_code:string;sections:Section[]};
 type Summary = {category_id:number|null;category_name:string|null;sets:{id:number;title:string;published:boolean}[];id:number;title:string;description:string;duration_minutes:number;exam_type_code:string;exam_type_name:string;published:boolean;revision:number;question_count:number;section_count:number;maximum_marks:number;attempt_count:number};
@@ -107,6 +108,7 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState<Notice|null>(null);
   const [dirty,setDirty]=useState(false);
+  const [excelImported,setExcelImported]=useState(false);
   const locked=!!record?.published||!!record?.attempt_count;
   const disabled=busy||locked;
   const section=draft.sections[sectionIndex];
@@ -125,10 +127,34 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
   function setOption(i:number,changes:Partial<Option>){if(!question)return;updateQuestion({options:question.options.map((o,j)=>j===i?{...o,...changes}:o)});}
   function toggleCorrect(i:number){if(!question)return;updateQuestion({options:question.options.map((o,j)=>({...o,is_correct:question.kind==="single"?j===i:j===i?!o.is_correct:o.is_correct}))});}
   function changeType(kind:Question["kind"]){if(!question)return;const first=question.options.findIndex(o=>o.is_correct);updateQuestion({kind,options:question.options.map((o,i)=>({...o,is_correct:kind==="single"?i===first:o.is_correct}))});}
-  function receive(d:Detail){setRecord(d);setDraft(toDraft(d));setDirty(false);}
+  function canAppend(sections:Section[]){
+    const total=count+sections.reduce((n,s)=>n+s.questions.length,0);
+    if(total>500)return "Import would exceed 500 questions. Remove questions or upload a smaller file.";
+    const ids=new Set([...draft.sections,...sections].map(s=>s.subject_id));
+    if(ids.size>100)return "Import would exceed 100 subject sections.";
+    if(sections.some(s=>!subjects.some(x=>x.id===s.subject_id)))return "A subject is no longer available. Reload the exam before importing.";
+    return "";
+  }
+  function appendWorkbook(sections:Section[]){
+    if(disabled||canAppend(sections))return;
+    const merged=draft.sections.map(s=>({...s,questions:[...s.questions]}));
+    const first=sections[0];
+    if(!first)return;
+    const firstExisting=merged.findIndex(s=>s.subject_id===first.subject_id);
+    const firstIndex=firstExisting<0?merged.length:firstExisting;
+    const firstQuestion=firstExisting<0?0:merged[firstExisting].questions.length;
+    for(const s of sections){
+      const existing=merged.find(x=>x.subject_id===s.subject_id);
+      if(existing)existing.questions.push(...s.questions);
+      else merged.push({...s,questions:[...s.questions]});
+    }
+    update({sections:merged});setExcelImported(true);setSectionIndex(firstIndex);setQuestionIndex(firstQuestion);
+    setNotice({text:`${sections.reduce((n,s)=>n+s.questions.length,0)} questions added from Excel. Review and save the draft when ready.`,error:false});
+  }
+  function receive(d:Detail){setRecord(d);setDraft(toDraft(d));setDirty(false);setExcelImported(false);}
   async function saveDraft():Promise<Detail>{
     const error=validateDraft(draft);if(error)throw new Error(error);
-    const result=await api<Detail>(record?`/staff/exams/${record.id}`:"/staff/exams",request(record?"PUT":"POST",record?{...payload(draft),revision:record.revision}:payload(draft)));
+    const result=await api<Detail>(record?`/staff/exams/${record.id}`:"/staff/exams",request(record?"PUT":"POST",record?{...payload(draft),revision:record.revision,excel_imported:excelImported}:{...payload(draft),excel_imported:excelImported}));
     receive(result);return result;
   }
   async function save(publish=false){if(busy||locked)return;setNotice(null);
@@ -161,6 +187,8 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
       <label htmlFor="exam-description">Description (optional)</label><textarea id="exam-description" value={draft.description} onChange={e=>update({description:e.target.value})} rows={2} maxLength={3000} disabled={disabled}/>
       <div className="staff-totals"><div><strong>{draft.sections.length}</strong><span>Sections</span></div><div><strong>{count}</strong><span>Questions</span></div><div><strong>{Number(maximum.toFixed(2))}</strong><span>Total marks</span></div></div>
     </section>
+    {record&&record.question_count>0&&<section className="section-card staff-heading"><div><h2>Export questions</h2><p className="sub">Export the last saved version with its answer key and translations.</p></div><WorkbookExport examId={record.id} disabled={busy}/></section>}
+    {!locked&&<ExamWorkbook subjects={subjects} disabled={disabled} currentCount={count} canAppend={canAppend} onAppend={appendWorkbook}/>}
     <div className="staff-builder">
       <aside className="section-card staff-sidebar"><h2>Sections by subject</h2>
         {draft.sections.map((s,i)=><button key={s.subject_id} className={`staff-nav-item ${i===sectionIndex?"active":""}`} onClick={()=>{setSectionIndex(i);setQuestionIndex(0);}}><span>{getName(s)}</span><small>{s.questions.length} {s.questions.length===1?"question":"questions"}</small></button>)}

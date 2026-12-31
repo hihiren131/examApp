@@ -45,7 +45,38 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     if (isSetWrite && Number(request.headers.get("content-length") || 0) > limit) {
       return jsonError(413, "Exam set request is too large.");
     }
-    const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
+    const isWorkbookUpload = request.method === "POST" && path.join("/") === "staff/exam-workbook/preview";
+    const workbookLimit = 5 * 1024 * 1024;
+    let body: ArrayBuffer | undefined;
+    if (isWorkbookUpload) {
+      if (Number(request.headers.get("content-length") || 0) > workbookLimit) {
+        return jsonError(413, "Excel workbook must be 5 MiB or smaller.");
+      }
+      // Bound uploads even when the caller doesn't send Content-Length.
+      const reader = request.body?.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      if (reader) {
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > workbookLimit) {
+              await reader.cancel();
+              return jsonError(413, "Excel workbook must be 5 MiB or smaller.");
+            }
+            chunks.push(value);
+          }
+        } finally { reader.releaseLock(); }
+      }
+      body = new ArrayBuffer(size);
+      const view = new Uint8Array(body);
+      let offset = 0;
+      for (const chunk of chunks) { view.set(chunk, offset); offset += chunk.byteLength; }
+    } else if (!["GET", "HEAD"].includes(request.method)) {
+      body = await request.arrayBuffer();
+    }
     if (isSetWrite && body && body.byteLength > limit) return jsonError(413, "Exam set request is too large.");
     const upstream = await fetch(target, {
       method: request.method,
@@ -64,6 +95,12 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     if (retryAfter) responseHeaders.set("Retry-After", retryAfter);
     const contentType = upstream.headers.get("content-type");
     if (contentType) responseHeaders.set("content-type", contentType);
+    const disposition = upstream.headers.get("content-disposition");
+    if (disposition && path[0] === "staff" &&
+        (path.join("/") === "staff/exam-workbook/template" ||
+         (path[1] === "exams" && path[3] === "workbook" && path.length === 4))) {
+      responseHeaders.set("content-disposition", disposition);
+    }
     const noSniff = upstream.headers.get("x-content-type-options");
     if (noSniff) responseHeaders.set("x-content-type-options", noSniff);
     for (const cookie of upstream.headers.getSetCookie()) responseHeaders.append("set-cookie", cookie);

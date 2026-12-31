@@ -621,3 +621,24 @@ Under **Exam sets**, choose **Save draft** without publishing (an empty draft is
 Under **Audit** (admin only), filter by action, record type or search text; choose visible columns and browse the newest-first pages. The audit records successful human management activity after release, including account/content changes, publishing, settings and manual finance operations, but does not store passwords, tokens, uploaded bytes, question text or answers. Existing financial events retain their dedicated audit history. No edit/delete audit endpoints are exposed.
 
 Migration `0013_sessions_audit` creates two new tables; back up the database before hosted migration. Existing logins must reauthenticate once because older JWTs have no durable session identifier. The migration does not delete or change existing user/exam/financial data.
+
+### Excel import and export in the exam editor
+
+Sign in as Admin or Teacher, then **Exams → Create exam → Import questions from Excel**. Click **Download sample format (.xlsx)**. Replace the two illustrative rows with your own. Keep the exact two worksheet names and header names; subjects must already exist in Subjects.
+
+| English column | How to fill it |
+| --- | --- |
+| # | Unique positive whole-number ID (up to 9 digits) |
+| Subject | Existing subject name |
+| Question | English question |
+| Option A, Option B, Option C, Option D | A and B required; C/D optional, no gaps |
+| Correct Answers | A single letter, e.g. B, or comma-separated letters, e.g. A,C |
+| Question Type | Optional single or multiple; otherwise inferred |
+| Positive Marks, Negative Marks | Optional; blank uses editor defaults (initially 1 / 0.25) |
+| Explanation | Optional solution |
+
+Gujarati needs the same IDs, Question, corresponding Option A–D, and optional Explanation. The worksheet can be header-only for English-only import. When using Gujarati, enter matching IDs for every question; an ID-only row is allowed for an untranslated question, but partial translation is rejected. Option columns E–T can be added consecutively to both sheets for longer existing MCQs. ID joins do not depend on sheet order. Use plain text/numbers rather than formulas or dates.
+
+Choose the default marks and your workbook, then **Validate & preview**. Review both languages, options/answers, types and marks; fix any sheet/row/column errors in Excel and re-upload. No existing questions change if validation fails or you cancel the preview. **Add questions to draft** appends to existing matching subject sections and creates missing sections for existing subjects; questions remain editable. Uploaded content is not persisted until **Save draft** or **Publish exam**. The final combined draft cannot exceed 500 questions or 100 sections. Saved exams have **Download saved questions (.xlsx)**; this includes sensitive staff-only answer keys, so keep exports private. The download is the last saved version, not unsaved edits. Excel imports require no database migration. The audit create/edit entry includes an editor-reported Excel workflow indicator, but not uploaded file data or answer keys.
+
+Limits: .xlsx only, 5 MiB upload, 32 MiB unpacked, 500 question rows per sheet. No macros, embedded objects, formulas or external workbook links. Run the isolated workbook integration test with `cd backend && python -m unittest discover -s tests -p 'test_exam_workbooks.py' -v`.

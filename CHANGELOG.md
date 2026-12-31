@@ -16,6 +16,8 @@ Log of delivered capabilities, not a formal version release schedule. Historical
 
 ## Unreleased
 
+- Added bilingual English/Gujarati Excel sample download, validated preview and append-to-draft import in Create/Edit exam, plus staff-only saved question export. Correct answer letters support single/multi-select, subject grouping, configurable default marks and optional solutions; the existing save/publish and audit safeguards remain. No database migration.
+
 - Added durable five-minute idle sessions and automatic sign-out for every role; server-side logout revocation, activity-only heartbeats and absolute expiry retained. Existing users sign in again after upgrade.
 - Added admin-only Audit trail with searchable configurable columns, keyset pagination, immutable actor snapshots and transactional entries for human management create/edit/delete/publish operations, signup/recovery and settings/manual finance changes. Additive migration 0013_sessions_audit.
 - Made Save draft and Publish set prominent and distinct, protected public catalogue visibility, clarified editing and retained all staff deletion safeguards.
