@@ -54,6 +54,20 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
     finally{setBusy(false);}
   }
 
+  async function changeStatus(c:Category){
+    if(role!=="admin"||busy||loading)return;
+    const active=!c.active;
+    if(!window.confirm(active?`Restore "${c.name}"? Its published offerings can appear in the public catalogue again.`:`Archive "${c.name}"? Its offerings will be hidden from the public catalogue. Existing records will be retained.`))return;
+    setBusy(true);setNotice(null);
+    try{
+      const saved=await api<Category>(`/staff/exam-categories/${c.id}/status`,{method:"PUT",body:JSON.stringify({active})});
+      setCategories(items=>items.map(item=>item.id===saved.id?saved:item).sort((a,b)=>a.name.localeCompare(b.name)));
+      setNotice({text:active?`Exam category "${saved.name}" restored.`:`Exam category "${saved.name}" archived.`,error:false});
+      await load();
+    }catch(e){setNotice({text:errorText(e),error:true});}
+    finally{setBusy(false);}
+  }
+
   async function remove(c:Category){
     if(busy||loading)return;
     setBusy(true);setNotice(null);
@@ -62,6 +76,7 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
   }
 
   const search=query.trim().toLowerCase();
+  const archivedCount=categories.filter(c=>!c.active).length;
   const shown=categories.filter(c=>(status==="all"||c.active===(status==="active"))&&(c.name+" "+c.description).toLowerCase().includes(search));
 
   return <div>
@@ -84,18 +99,20 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
         {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
       </section>}
       {!formOpen&&<section className="section-card">
-        <div className="staff-heading"><h2>Category catalogue <span className="count">{categories.filter(c=>c.active).length} active</span></h2></div>
+        <div className="staff-heading"><h2>Category catalogue</h2></div>
         <div className="staff-actions">
           <input className="staff-search" aria-label="Search categories" placeholder="Search categories" value={query} onChange={e=>setQuery(e.target.value)}/>
-          <select className="staff-search" aria-label="Filter category status" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="archived">Archived</option></select>
+          <div className="category-status-filters" role="group" aria-label="Filter category status">
+            {([["all","All",categories.length],["active","Active",categories.length-archivedCount],["archived","Archived",archivedCount]] as const).map(([value,label,count])=><button type="button" key={value} className="secondary" aria-pressed={status===value} onClick={()=>setStatus(value)}>{label} <span>{count}</span></button>)}
+          </div>
         </div>
         {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
         {loading?<p role="status">Loading categories…</p>:<ConfigurableTable listId="exam-categories" label="Exam categories" rows={shown} className="staff-table" emptyMessage="No matching categories." columns={[
+          {id:"name",label:"Category",defaultWidth:185,render:c=><strong>{c.name}</strong>},
+          {id:"actions",label:"Actions",defaultWidth:245,render:c=><div className="staff-actions"><button type="button" className="secondary" disabled={busy||loading} onClick={()=>edit(c)} aria-label={"Edit "+c.name}>Edit</button>{role==="admin"&&<button type="button" className="secondary" disabled={busy||loading} onClick={()=>void changeStatus(c)} aria-label={(c.active?"Archive ":"Restore ")+c.name}>{c.active?"Archive":"Restore"}</button>}<DeleteAction name={c.name} disabled={busy||loading} onConfirm={()=>void remove(c)}/></div>},
+          {id:"status",label:"Status",render:c=><span className={`exam-pill ${c.active?"submitted":"in_progress"}`}>{c.active?"Active":"Archived"}</span>},
           {id:"id",label:"ID",render:c=>c.id},
-          {id:"name",label:"Category",render:c=><strong>{c.name}</strong>},
           {id:"description",label:"Description",render:c=>c.description||"—"},
-          {id:"status",label:"Status",render:c=><><span className={`exam-pill ${c.active?"submitted":"in_progress"}`}>{c.active?"Active":"Archived"}</span></>},
-          {id:"actions",label:"Action",render:c=><><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>edit(c)} aria-label={"Edit "+c.name}>Edit</button><DeleteAction name={c.name} disabled={busy||loading} onConfirm={()=>void remove(c)}/></div></>}
         ]}/>}
       </section>}
     </div>

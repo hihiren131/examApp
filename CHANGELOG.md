@@ -1,3 +1,8 @@
+## Direct exam editing and category archive controls
+
+- Moved exam Edit/View controls next to the exam name, and clarified the return-to-draft and duplicate workflows without changing exam integrity safeguards.
+- Added All/Active/Archived filter buttons and admin-only Archive/Restore actions. The visibility-only API is audited and preserves category metadata and relationships. No migration required.
+
 ## Compact management forms and resizable tables
 
 - Removed the column visibility menu; all table columns remain present with pointer/keyboard resizing, per-column reset and independently persisted browser-local widths.

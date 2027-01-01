@@ -186,7 +186,7 @@ names are rejected case-insensitively. A subject's ID remains stable when rename
 4. Question count and maximum marks are calculated from the question structure.
    One overall timer applies to the exam. The builder supports up to 500
    questions per exam and 100 subject sections.
-5. Save a draft, reopen and edit it, then publish when ready. Students see
+5. Save a draft, reopen it using **Edit** beside the exam name, then publish when ready. Students see
    published exams immediately. Empty drafts can be saved, but every section
    needs questions before publication.
 6. Published exams are read-only. An unused published exam can be returned to
@@ -507,7 +507,7 @@ Migration `0006_auth_security` is additive; back up the database before deployin
 Admins and teachers manage categories in **Exam categories**; select Create category or Edit, then save the name and optional description. Admins alone can archive or restore visibility. Admins and teachers can create exams with an active category and a free/paid access type, optionally selecting a compatible draft exam set. In **Exam sets**, create a named set (e.g. GPSC Set 1), select its category and free/paid access, and add or reorder up to 100 existing or draft exams. Free sets accept only free exams; paid sets can include free previews. Publish all member exams before publishing the set. Published set membership, category and access are locked to preserve student access. Students browse by category/access, enroll in free sets and track progress. Paid access stays locked until entitlement/payment is implemented. No sample sets are required.
 
 ### Gujarat previous papers
-In Admin → Exam categories, uncheck visibility to archive a category. In Admin or Teacher → Catalogue → Previous papers, add a title, year, category, source name and HTTPS URL, and choose publication status. Public/student Browse → Previous papers displays linked sources by category; PDFs are not hosted by examApp. The initial migration includes two source references per Gujarat exam group.
+In Admin → Exam categories, select **Archive** in the category row and confirm, or select **Restore** to show it again. Use the **Archived** filter to locate archived categories. The direct action changes visibility only and preserves names, descriptions and relationships. The edit form also retains its visibility control. In Admin or Teacher → Catalogue → Previous papers, add a title, year, category, source name and HTTPS URL, and choose publication status. Public/student Browse → Previous papers displays linked sources by category; PDFs are not hosted by examApp. The initial migration includes two source references per Gujarat exam group.
 
 ### Exam set catalogue cards
 

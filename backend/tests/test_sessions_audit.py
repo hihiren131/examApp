@@ -90,6 +90,21 @@ with TestClient(app) as admin, TestClient(app) as teacher, TestClient(app) as st
     cid=cat['id']
     check(teacher.put(f'/staff/exam-categories/{cid}',json={'name':'Audit GPSC 2'}),200)
     latest('create','exam_category','Audit GPSC'); latest('edit','exam_category','Audit GPSC 2')
+    status_url=f'/staff/exam-categories/{cid}/status'
+    before=count()
+    check(teacher.put(status_url,json={'active':False}),403)
+    assert count()==before
+    check(admin.put(status_url,json={'active':False}),200)
+    archive=next(e for e in audit() if e['entity_type']=='exam_category' and 'Archived exam category "Audit GPSC 2"' in e['description'])
+    assert archive['actor_role']=='admin' and archive['action']=='edit'
+    assert count()==before+1
+    check(admin.put(status_url,json={'active':False}),200)
+    assert count()==before+1, 'repeated archive should not create duplicate activity'
+    check(admin.put(status_url,json={'active':True}),200)
+    restore=next(e for e in audit() if e['entity_type']=='exam_category' and 'Restored exam category "Audit GPSC 2"' in e['description'])
+    assert restore['actor_role']=='admin' and restore['action']=='edit'
+    assert count()==before+2
+
     paper=check(teacher.post('/staff/catalogue/papers',json={'title':'Audit paper','category_id':cid,'year':2024,'source_name':'Example','source_url':'https://example.org/paper'}),201)
     check(teacher.delete('/staff/catalogue/papers/'+str(paper['id'])),204)
     latest('create','previous_paper','Audit paper'); latest('delete','previous_paper','Audit paper')

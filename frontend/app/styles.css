@@ -499,3 +499,9 @@ select:focus{outline:2px solid #4d67e84d}
 .staff-panel .staff-tabs[aria-label="Staff navigation"] button{flex:none;white-space:nowrap;padding:9px 13px}
 .editor-header>.message{margin:4px 0 7px}
 @media(max-width:650px){.page:has(.staff-panel){padding:8px}.staff-panel{padding:12px}.staff-panel .content{padding-top:10px}.staff-panel .staff-tabs[aria-label="Staff navigation"]{margin-bottom:10px}.staff-panel .staff-tabs[aria-label="Staff navigation"] button{padding:9px 11px}.staff-panel .compact-editor .editor-header{margin-bottom:8px}.staff-panel .compact-fields{gap:10px}.staff-panel .set-selection{gap:10px;margin-top:12px}}
+
+/* The category catalogue exposes its states without opening an editor. */
+.category-status-filters{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.category-status-filters button{min-height:36px;padding:7px 10px}
+.category-status-filters button[aria-pressed=true]{background:#eef2ff;border-color:#9ba9ee;color:#3046a7}
+.category-status-filters button span{font-size:11px;margin-left:3px;color:inherit;opacity:.85}

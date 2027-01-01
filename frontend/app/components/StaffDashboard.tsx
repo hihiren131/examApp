@@ -1,5 +1,6 @@
 "use client";
 import ConfigurableTable from "./ConfigurableTable";
+import {examEditMode} from "@/lib/examEditing";
 import AuditAdmin from "./AuditAdmin";
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
@@ -110,7 +111,8 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
   const [dirty,setDirty]=useState(false);
   const [excelImported,setExcelImported]=useState(false);
   const [view,setView]=useState<"details"|"questions"|"excel">("details");
-  const locked=!!record?.published||!!record?.attempt_count;
+  const editMode=record?examEditMode(record):"edit";
+  const locked=editMode!=="edit";
   const disabled=busy||locked;
   const section=draft.sections[sectionIndex];
   const question=section?.questions[questionIndex];
@@ -167,16 +169,17 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
       setNotice({text:publish?"Exam published successfully.":"Draft saved.",error:false});}
     catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}
   }
-  async function returnToDraft(){if(!record||busy||!window.confirm("Return this exam to draft? It will no longer be listed for students."))return;setBusy(true);setNotice(null);try{receive(await api<Detail>(`/staff/exams/${record.id}/return-to-draft`,request("POST",{revision:record.revision})));setNotice({text:"Exam returned to draft.",error:false});}catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}}
+  async function returnToDraft(){if(!record||editMode!=="return-to-draft"||busy||!window.confirm("Return this exam to draft so you can edit it? It will be hidden from students until you publish it again."))return;setBusy(true);setNotice(null);try{receive(await api<Detail>(`/staff/exams/${record.id}/return-to-draft`,request("POST",{revision:record.revision})));setNotice({text:"Exam is now editable. Save your changes or publish again when ready.",error:false});}catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}}
   async function duplicate(){if(!record||busy||(dirty&&!window.confirm("Duplicate the last saved version? Unsaved edits will be discarded.")))return;setBusy(true);setNotice(null);try{receive(await api<Detail>(`/staff/exams/${record.id}/duplicate`,request("POST")));setSectionIndex(0);setQuestionIndex(0);setNotice({text:"A new draft copy was created.",error:false});}catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}}
   return <div className="staff-editor compact-editor">
     <div className="editor-header"><button className="exam-link" disabled={busy} onClick={()=>{if(!dirty||window.confirm("Discard unsaved exam changes?"))back();}}>← All exams</button>
-    <div className="staff-heading"><div><h1>{record?(locked?"Exam details":"Edit exam"):"Create exam"}</h1><p className="sub">{record?.published?"Published · visible to students":dirty?"Unsaved changes":"Draft · not visible to students"}</p></div><div className="staff-actions">
-      {locked?<>{record?.published&&!record.attempt_count&&<button className="secondary" disabled={busy} onClick={returnToDraft}>Return to draft</button>}<button className="primary" disabled={busy} onClick={duplicate}>Duplicate exam</button></>:<><button className="secondary" disabled={busy} onClick={()=>void save()}>Save draft</button><button className="primary" disabled={busy} onClick={()=>void save(true)}>{busy?"Working…":"Publish exam"}</button></>}
+    <div className="staff-heading"><div><h1>{record?(editMode==="duplicate"?"Exam details":"Edit exam"):"Create exam"}</h1><p className="sub">{record?.published?"Published · visible to students":dirty?"Unsaved changes":"Draft · not visible to students"}</p></div><div className="staff-actions">
+      {locked?<>{editMode==="return-to-draft"&&<button className="primary" disabled={busy} onClick={returnToDraft}>Edit exam (return to draft)</button>}<button className={editMode==="return-to-draft"?"secondary":"primary"} disabled={busy} onClick={duplicate}>Duplicate exam</button></>:<><button className="secondary" disabled={busy} onClick={()=>void save()}>Save draft</button><button className="primary" disabled={busy} onClick={()=>void save(true)}>{busy?"Working…":"Publish exam"}</button></>}
     </div></div>
     <nav className="editor-tabs" aria-label="Exam editor"><button type="button" aria-pressed={view==="details"} onClick={()=>setView("details")}>Details</button><button type="button" aria-pressed={view==="questions"} onClick={()=>setView("questions")}>Questions <span>{count}</span></button>{(!locked||!!record?.question_count)&&<button type="button" aria-pressed={view==="excel"} onClick={()=>setView("excel")}>{locked?"Export Excel":"Import / export Excel"}</button>}<span className="editor-summary">{draft.sections.length} sections · {count} questions · {Number(maximum.toFixed(2))} marks</span></nav>
     <NoticeBox notice={notice}/></div>
-    {record?.published&&!record.attempt_count&&<p className="staff-callout">A published exam is read-only until returned to draft. If it belongs to a published set, duplicate it to make a new editable version.</p>}
+    {editMode==="return-to-draft"&&<p className="staff-callout">Choose Edit exam (return to draft) to unlock the fields. The exam will be hidden from students until you publish it again.</p>}
+    {record?.published&&!record.attempt_count&&editMode==="duplicate"&&<p className="staff-callout">This exam belongs to a published exam set. Duplicate it to make an editable version without changing students’ existing access.</p>}
     {!!record?.attempt_count&&<p className="staff-callout">This exam has student attempts. Its content and answer key are locked to preserve historical results. Duplicate it to make a new version.</p>}
     <section className="section-card compact-panel staff-metadata compact-form" hidden={view!=="details"}>
       <div className="compact-fields exam-details-fields">
@@ -249,19 +252,19 @@ function ExamDashboard({active}:{active:boolean}){
     <NoticeBox notice={notice}/><div className="staff-totals"><div><strong>{exams.length}</strong><span>Total exams</span></div><div><strong>{exams.filter(e=>!e.published).length}</strong><span>Drafts</span></div><div><strong>{exams.filter(e=>e.published).length}</strong><span>Published</span></div></div>
     <section className="section-card"><div className="staff-heading"><h2>Exam catalogue</h2><div className="staff-actions"><input aria-label="Search exams" className="staff-search" placeholder="Search exams" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Exam category" className="staff-search" value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">All categories</option>{setup.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><select aria-label="Exam status" className="staff-search" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select><button className="secondary" disabled={loading||opening} onClick={load}>Refresh</button></div></div>
       {loading?<p role="status">Loading exams…</p>:<ConfigurableTable listId="exams" label="Exams" rows={shown} className="staff-table exam-catalogue" emptyMessage="No matching exams. Create a draft to get started." columns={[
+          {id:"title",label:"Exam",defaultWidth:190,render:e=><strong>{e.title}</strong>},
+          {id:"actions",label:"Actions",defaultWidth:180,render:e=><div className="staff-actions"><button type="button" className="secondary" disabled={opening||loading} onClick={()=>void open(e.id)} aria-label={(examEditMode(e)==="duplicate"?"View or duplicate exam ":"Edit exam ")+e.title}>{examEditMode(e)==="duplicate"?"View / duplicate":"Edit"}</button><DeleteAction name={e.title} disabled={opening||loading} onConfirm={()=>void remove(e)} detail="The exam’s questions will also be deleted. / પરીક્ષાના પ્રશ્નો પણ કાઢી નાખવામાં આવશે."/></div>},
+          {id:"status",label:"Status",render:e=><span className={`exam-pill ${e.published?"submitted":"in_progress"}`}>{e.published?"Published":"Draft"}</span>},
+          {id:"category",label:"Category",render:e=>e.category_name??"Uncategorized"},
           {id:"id",label:"ID",render:e=>e.id},
           {id:"description",label:"Description",render:e=>e.description||"—"},
-          {id:"title",label:"Exam",render:e=><strong>{e.title}</strong>},
           {id:"sections",label:"Sections",render:e=>e.section_count},
-          {id:"category",label:"Category",render:e=>e.category_name??"Uncategorized"},
           {id:"sets",label:"Exam sets",render:e=>e.sets?.map(c=>c.title).join(", ")||"—"},
-          {id:"access",label:"Access",render:e=><>{e.exam_type_name}</>},
-          {id:"status",label:"Status",render:e=><><span className={`exam-pill ${e.published?"submitted":"in_progress"}`}>{e.published?"Published":"Draft"}</span></>},
+          {id:"access",label:"Access",render:e=>e.exam_type_name},
           {id:"duration",label:"Duration",render:e=><>{e.duration_minutes} min</>},
           {id:"questions",label:"Questions",render:e=><>{e.question_count}</>},
           {id:"marks",label:"Marks",render:e=><>{e.maximum_marks}</>},
           {id:"attempts",label:"Attempts",render:e=><>{e.attempt_count}</>},
-          {id:"actions",label:"Action",render:e=><><div className="staff-actions"><button className="secondary" disabled={opening} onClick={()=>void open(e.id)}>{e.attempt_count?"View / duplicate":"Edit"}</button><DeleteAction name={e.title} disabled={opening||loading} onConfirm={()=>void remove(e)} detail="The exam’s questions will also be deleted. / પરીક્ષાના પ્રશ્નો પણ કાઢી નાખવામાં આવશે."/></div></>}
         ]}/>}
     </section></div>;
 }

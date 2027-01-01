@@ -192,3 +192,5 @@ Migration `0013_sessions_audit` adds two tables without rewriting existing data.
 ### Staff editor presentation
 
 The shared `ConfigurableTable` renders every column in a fixed-layout resizable table; width preferences are browser-local by list ID and previous visibility arrays are ignored. Compact editor sections preserve draft state while navigating between details, questions, Excel import and promotional controls. Exam-set selection helpers scope the available list by category and search, preserve ordered IDs and enforce the existing 100-member/free-versus-paid constraints for immediate UI feedback. The existing API remains authoritative for eligibility and publication. No migration is needed.
+
+The admin-only, origin-checked PUT `/staff/exam-categories/{id}/status` accepts a strict boolean `active`, locks the category row and changes visibility only. It preserves concurrent name/description edits and writes an audit entry transactionally for real status transitions, without creating duplicate entries for repeated requests. The previous full category editing route remains supported. No schema change.

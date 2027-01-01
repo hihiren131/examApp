@@ -45,9 +45,24 @@ with TestClient(app) as admin, TestClient(app) as guest, TestClient(app) as stud
     assert all(p['id']!=pid for p in guest.get('/catalogue').json()['papers'])
     assert admin.put(base+'/papers/'+str(pid),json={**paper,'published':True}).status_code==200
     assert any(p['id']==pid for p in guest.get('/catalogue').json()['papers'])
-    assert admin.put(base+'/categories/'+str(cid),json={'name':'Practice Category','active':False}).status_code==200
+    status_url=f'/staff/exam-categories/{cid}/status'
+    assert guest.put(status_url,json={'active':False}).status_code==401
+    assert student.put(status_url,json={'active':False}).status_code==403
+    assert teacher.put(status_url,json={'active':False}).status_code==403
+    assert admin.put(status_url,json={'active':False},headers={'Origin':'https://bad.example'}).status_code==403
+    assert admin.put(status_url,json={'active':'false'}).status_code==422
+    assert admin.put(status_url,json={'active':False,'name':'Unexpected rename'}).status_code==422
+    assert admin.put('/staff/exam-categories/999999/status',json={'active':False}).status_code==404
+    before_category=next(c for c in admin.get('/staff/exam-categories').json() if c['id']==cid)
+    archived_response=admin.put(status_url,json={'active':False})
+    assert archived_response.status_code==200,archived_response.text
+    assert archived_response.json()=={**before_category,'active':False}
     assert all(p['id']!=pid for p in guest.get('/catalogue').json()['papers'])
-    assert admin.put(base+'/categories/'+str(cid),json={'name':'Practice Category','active':True}).status_code==200
+    assert any(c['id']==cid and not c['active'] for c in teacher.get('/staff/exam-categories').json())
+    assert teacher.put(status_url,json={'active':True}).status_code==403
+    restored_response=admin.put(status_url,json={'active':True})
+    assert restored_response.status_code==200 and restored_response.json()==before_category
+    assert any(p['id']==pid for p in guest.get('/catalogue').json()['papers'])
 
     assert admin.put(base+'/categories/'+str(cid),json={'name':'Practice Series','description':''}).status_code==200
     assert teacher.post(base+'/categories',json={'name':'Forbidden'}).status_code==403

@@ -94,6 +94,9 @@ class CategoryInput(Input):
     description: str = Field(default="", max_length=1000)
     active: bool = True
 
+class CategoryStatusInput(Input):
+    active: bool = Field(strict=True)
+
 class PaperInput(Input):
     category_id: int = Field(gt=0)
     title: str = Field(min_length=1, max_length=200)
@@ -283,6 +286,21 @@ def update_category(category_id: int, data: CategoryInput, user: User = Depends(
     if user.role == "teacher" and data.active != row.active:
         raise HTTPException(403, "Only administrators can archive or restore categories.")
     return save_category(db, data, row, user, "edit")
+
+@router.put("/staff/exam-categories/{category_id}/status", dependencies=admin_guard)
+def update_category_status(category_id: int, data: CategoryStatusInput, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    # Archive/restore changes visibility only. Never overwrite a concurrently
+    # edited category name or description with values from a stale list row.
+    row = db.scalar(select(ExamCategory).where(ExamCategory.id == category_id).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Category not found.")
+    if row.active != data.active:
+        row.active = data.active
+        record_activity(db, user, "edit", "exam_category", row.id,
+                        f'{"Restored" if data.active else "Archived"} exam category "{row.name}"; status {"active" if data.active else "archived"}.')
+        db.commit()
+    return {"id": row.id, "name": row.name, "description": row.description, "active": row.active}
+
 
 @router.delete("/staff/exam-categories/{category_id}", status_code=204, dependencies=staff_guard)
 @router.delete("/admin/catalogue/categories/{category_id}", status_code=204, dependencies=admin_guard)
