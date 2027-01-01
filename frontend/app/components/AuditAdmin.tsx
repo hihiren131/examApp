@@ -69,8 +69,8 @@ export default function AuditAdmin({active}:{active:boolean}){
           {id:"actor",label:"User",render:r=><><strong>{r.actor_label}</strong><small>{title(r.actor_role)} · #{r.actor_id}</small></>},
           {id:"date",label:"Date & time",render:r=>date(r.created_at)},
           {id:"action",label:"Action",render:r=>title(r.action)},
-          {id:"entity",label:"Record type",defaultHidden:true,render:r=>entities[r.entity_type]??r.entity_type},
-          {id:"entity-id",label:"Record ID",defaultHidden:true,render:r=>r.entity_id}
+          {id:"entity",label:"Record type",render:r=>entities[r.entity_type]??r.entity_type},
+          {id:"entity-id",label:"Record ID",render:r=>r.entity_id}
         ]}/>
         <div className="staff-heading audit-pagination"><p className="sub">Page {cursors.length} · {page.entries.length} entries</p><div className="staff-actions">
           <button type="button" className="secondary" disabled={cursors.length===1} onClick={()=>setCursors(c=>c.slice(0,-1))}>← Previous</button>

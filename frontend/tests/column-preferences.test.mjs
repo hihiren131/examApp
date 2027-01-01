@@ -1,31 +1,33 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {defaultColumns,readColumns,toggleColumn} from "../lib/columnPreferences.ts";
+import {defaultColumnWidth,defaultColumnWidths,readColumnWidths,resizeColumn,MAX_COLUMN_WIDTH} from "../lib/columnPreferences.ts";
 
-const users=[
-  {id:"id",defaultHidden:true},{id:"username"},{id:"email"},{id:"role"},{id:"actions"}
-];
-const subjects=[{id:"id",defaultHidden:true},{id:"name"},{id:"description"},{id:"actions"}];
-test("preserves previous user defaults, including optional ID",()=>{
-  assert.deepEqual(defaultColumns(users),["username","email","role","actions"]);
-  assert.deepEqual(defaultColumns([{id:"id",defaultHidden:true}]),["id"]);
+const columns=[{id:"id",label:"ID",defaultWidth:80},{id:"title",label:"Exam"},{id:"description",label:"Description"},{id:"actions",label:"Actions"}];
+test("every column receives a sensible visible default width",()=>{
+  const widths=defaultColumnWidths(columns);
+  assert.deepEqual(Object.keys(widths),columns.map(c=>c.id));
+  assert.equal(widths.id,80);assert.ok(widths.description>widths.id);assert.ok(widths.actions>=128);
 });
-test("loads previous user preference, keeps schema order, removes duplicates and obsolete IDs",()=>{
-  assert.deepEqual(readColumns(users,'["actions","obsolete","id","id","email"]'),["id","email","actions"]);
-});
-test("invalid preferences and empty selections fall back to defaults",()=>{
-  for(const value of [null,"invalid","[]","null","{}",'["old-column"]']){
-    assert.deepEqual(readColumns(users,value),defaultColumns(users));
+test("width persistence ignores old visibility arrays and malformed preferences",()=>{
+  for(const value of [null,"invalid","[]","null","{}",'["id","actions"]','{"unknown":120}', '{"id":"90"}']){
+    assert.equal(readColumnWidths(columns,value),null);
   }
 });
-test("columns toggle independently and keep at least one visible",()=>{
-  assert.deepEqual(toggleColumn(subjects,["name","actions"],"id"),["id","name","actions"]);
-  assert.deepEqual(toggleColumn(subjects,["name","actions"],"actions"),["name"]);
-  assert.deepEqual(toggleColumn(subjects,["name"],"name"),["name"]);
-  assert.deepEqual(toggleColumn(subjects,["name"],"unknown"),["name"]);
+test("valid widths are restored by ID, clamped and newly added columns get defaults",()=>{
+  const result=readColumnWidths(columns,'{"id":10,"title":5000,"obsolete":120}');
+  assert.deepEqual(result,{id:64,title:MAX_COLUMN_WIDTH,description:defaultColumnWidth(columns[2]),actions:defaultColumnWidth(columns[3])});
 });
-test("preferences remain isolated per schema and do not mutate defaults",()=>{
-  assert.deepEqual(readColumns(subjects,'["description"]'),["description"]);
-  assert.deepEqual(readColumns(users,'["description"]'),defaultColumns(users));
-  assert.deepEqual(defaultColumns(subjects),["name","description","actions"]);
+test("resize updates only the targeted width and respects minimum and maximum",()=>{
+  const base=defaultColumnWidths(columns);
+  const resized=resizeColumn(columns,base,"title",340.7);
+  assert.equal(resized.title,341);assert.equal(resized.description,base.description);
+  assert.equal(resizeColumn(columns,base,"actions",1).actions,128);
+  assert.equal(resizeColumn(columns,base,"title",2000).title,MAX_COLUMN_WIDTH);
+  assert.equal(resizeColumn(columns,base,"invalid",100),base);
+  assert.equal(resizeColumn(columns,base,"title",NaN),base);
+});
+test("reset is the default width and table schemas remain independent",()=>{
+  const widths=resizeColumn(columns,defaultColumnWidths(columns),"title",700);
+  assert.equal(resizeColumn(columns,widths,"title",defaultColumnWidth(columns[1])).title,defaultColumnWidth(columns[1]));
+  assert.equal(readColumnWidths([{id:"email",label:"Email"}],JSON.stringify(widths)),null);
 });

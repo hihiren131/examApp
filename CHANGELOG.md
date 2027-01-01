@@ -1,3 +1,9 @@
+## Compact management forms and resizable tables
+
+- Removed the column visibility menu; all table columns remain present with pointer/keyboard resizing, per-column reset and independently persisted browser-local widths.
+- Redesigned staff authoring into compact responsive forms, with separate exam details/questions/Excel and exam-set details/promotion sections.
+- Added a category-scoped searchable multi-select exam picker with selected ordering, explicit compatibility and empty states. Existing server validation and database schema unchanged.
+
 ## Exam set catalogue cards and promotion
 
 - Added staff image upload, description, tags, highlights, INR original and sale prices, calculated discount and responsive live preview. Public/student cards use distinct examApp cover design, actual exam/question counts, and honest pricing. Published set marketing details can be updated without changing memberships. Additive migration 0009_course_presentation.

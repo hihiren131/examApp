@@ -101,7 +101,7 @@ export default function ExamWorkbook({subjects,disabled,currentCount,canAppend,o
         {id:"options",label:"Options & answer",render:r=>choices(r.q)},
         {id:"type",label:"Type",render:r=>r.q.kind==="single"?"Single":"Multiple"},
         {id:"marks",label:"Marks / deduction",render:r=>`${r.q.positive_marks} / ${r.q.negative_marks}`},
-        {id:"explanation",label:"Explanation",defaultHidden:true,render:r=>(lang==="gu"?r.q.explanation_gu||r.q.explanation:r.q.explanation)||"—"}
+        {id:"explanation",label:"Explanation",render:r=>(lang==="gu"?r.q.explanation_gu||r.q.explanation:r.q.explanation)||"—"}
       ]}/>
       <div className="staff-actions"><button type="button" className="secondary" disabled={page===0} onClick={()=>setPage(p=>p-1)}>Previous</button><span>Page {page+1} of {Math.ceil(rows.length/pageSize)}</span><button type="button" className="secondary" disabled={(page+1)*pageSize>=rows.length} onClick={()=>setPage(p=>p+1)}>Next</button></div>
     </div>}

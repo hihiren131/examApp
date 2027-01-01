@@ -78,9 +78,9 @@ export default function PaymentAdmin(){
           {id:"student",label:"Student",render:o=><>{o.student_email}</>},
           {id:"amount",label:"Amount",render:o=><>₹{(o.amount_paise/100).toFixed(2)}</>},
           {id:"provider",label:"Provider",render:o=><>{o.provider}</>},
-          {id:"course",label:"Exam set ID",defaultHidden:true,render:o=>o.course_id},
-          {id:"attempts",label:"Attempts",defaultHidden:true,render:o=>o.attempt_count},
-          {id:"created",label:"Created",defaultHidden:true,render:o=>o.created_at??"—"},
+          {id:"course",label:"Exam set ID",render:o=>o.course_id},
+          {id:"attempts",label:"Attempts",render:o=>o.attempt_count},
+          {id:"created",label:"Created",render:o=>o.created_at??"—"},
           {id:"status",label:"Status",render:o=><><strong>{o.status}</strong>{o.status==="review"&&<span className="sub"> · Needs review</span>}</>},
           {id:"actions",label:"Action",render:o=><>{["initiated","pending","review"].includes(o.status)?
             <button type="button" className="secondary" disabled={!!checkingId}

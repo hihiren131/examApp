@@ -65,16 +65,17 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
   const shown=categories.filter(c=>(status==="all"||c.active===(status==="active"))&&(c.name+" "+c.description).toLowerCase().includes(search));
 
   return <div>
-    <div className="staff-heading"><div><h1>Exam categories</h1><p className="sub">Manage the categories used by individual exams and exam sets.</p></div><div className="staff-actions"><button className="primary" disabled={busy} onClick={()=>edit(null)}>+ Create Category</button><button className="secondary" disabled={busy||loading} onClick={load}>Refresh</button></div></div>
+    {!formOpen&&<div className="staff-heading"><div><h1>Exam categories</h1><p className="sub">Manage the categories used by individual exams and exam sets.</p></div><div className="staff-actions"><button className="primary" disabled={busy} onClick={()=>edit(null)}>+ Create Category</button><button className="secondary" disabled={busy||loading} onClick={load}>Refresh</button></div></div>}
     <div className="staff-subject-layout">
-      {formOpen&&<section className="section-card">
+      {formOpen&&<section className="section-card compact-panel short-editor">
         <div className="staff-heading"><h2>{editing?"Edit category":"Create category"}</h2><button type="button" className="secondary" disabled={busy} onClick={closeForm}>← All categories</button></div>
-        <form onSubmit={save}>
+        <form className="compact-form" onSubmit={save}>
+          <div>
           <label htmlFor="category-name">Category name</label>
           <input id="category-name" required maxLength={100} placeholder="e.g. Gujarat High Court" value={draft.name} disabled={busy} onChange={e=>setDraft({...draft,name:e.target.value})}/>
-          <label htmlFor="category-description">Description (optional)</label>
-          <textarea id="category-description" rows={4} maxLength={1000} value={draft.description} disabled={busy} onChange={e=>setDraft({...draft,description:e.target.value})}/>
-          {role==="admin"?<label className="catalogue-category-toggle"><input type="checkbox" checked={draft.active} disabled={busy} onChange={e=>setDraft({...draft,active:e.target.checked})}/>Visible in catalogue</label>:editing&&<p className="sub">Status: {editing.active?"Active":"Archived"}. Only administrators can change visibility.</p>}
+          </div><div><label htmlFor="category-description">Description (optional)</label>
+          <textarea id="category-description" rows={2} maxLength={1000} value={draft.description} disabled={busy} onChange={e=>setDraft({...draft,description:e.target.value})}/>
+          </div>{role==="admin"?<label className="catalogue-category-toggle"><input type="checkbox" checked={draft.active} disabled={busy} onChange={e=>setDraft({...draft,active:e.target.checked})}/>Visible in catalogue</label>:editing&&<p className="sub">Status: {editing.active?"Active":"Archived"}. Only administrators can change visibility.</p>}
           <div className="staff-actions">
             <button className="primary" disabled={busy}>{busy?"Saving…":editing?"Update category":"Create category"}</button>
             <button type="button" className="secondary" disabled={busy} onClick={closeForm}>Cancel</button>
@@ -90,7 +91,7 @@ export default function ExamCategoriesAdmin({active,role}:{active:boolean;role:"
         </div>
         {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.text}</p>}
         {loading?<p role="status">Loading categories…</p>:<ConfigurableTable listId="exam-categories" label="Exam categories" rows={shown} className="staff-table" emptyMessage="No matching categories." columns={[
-          {id:"id",label:"ID",defaultHidden:true,render:c=>c.id},
+          {id:"id",label:"ID",render:c=>c.id},
           {id:"name",label:"Category",render:c=><strong>{c.name}</strong>},
           {id:"description",label:"Description",render:c=>c.description||"—"},
           {id:"status",label:"Status",render:c=><><span className={`exam-pill ${c.active?"submitted":"in_progress"}`}>{c.active?"Active":"Archived"}</span></>},

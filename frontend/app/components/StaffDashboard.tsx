@@ -56,16 +56,16 @@ function SubjectDashboard({active}:{active:boolean}){
     catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}
   }
   return <div>
-    <div className="staff-heading"><div><h1>Subjects</h1><p className="sub">Manage the subject catalogue used for exam sections.</p></div><div className="staff-actions"><button className="primary" disabled={busy} onClick={addSubject}>+ Add Subject</button><button className="secondary" disabled={loading||busy} onClick={load}>Refresh</button></div></div>
+    {!subjectFormOpen&&<div className="staff-heading"><div><h1>Subjects</h1><p className="sub">Manage the subject catalogue used for exam sections.</p></div><div className="staff-actions"><button className="primary" disabled={busy} onClick={addSubject}>+ Add Subject</button><button className="secondary" disabled={loading||busy} onClick={load}>Refresh</button></div></div>}
     <div className="staff-subject-layout">
-      {subjectFormOpen&&<section className="section-card"><div className="staff-heading"><h2>{editing===null?"Add subject":"Edit subject"}</h2><button type="button" className="secondary" disabled={busy} onClick={reset}>← All subjects</button></div>
-        <form onSubmit={save}><label htmlFor="subject-name">Subject name</label><input id="subject-name" value={name} onChange={e=>setName(e.target.value)} maxLength={150} required disabled={busy} placeholder="e.g. Computer Science"/>
-        <label htmlFor="subject-description">Description (optional)</label><textarea id="subject-description" value={description} onChange={e=>setDescription(e.target.value)} rows={4} maxLength={1500} disabled={busy}/>
+      {subjectFormOpen&&<section className="section-card compact-panel short-editor"><div className="staff-heading"><h2>{editing===null?"Add subject":"Edit subject"}</h2><button type="button" className="secondary" disabled={busy} onClick={reset}>← All subjects</button></div>
+        <form className="compact-form" onSubmit={save}><div><label htmlFor="subject-name">Subject name</label><input id="subject-name" value={name} onChange={e=>setName(e.target.value)} maxLength={150} required disabled={busy} placeholder="e.g. Computer Science"/></div>
+        <div><label htmlFor="subject-description">Description (optional)</label><textarea id="subject-description" value={description} onChange={e=>setDescription(e.target.value)} rows={2} maxLength={1500} disabled={busy}/></div>
         <div className="staff-actions"><button className="primary" disabled={busy}>{busy?"Saving…":editing===null?"Add subject":"Update subject"}</button><button type="button" className="secondary" onClick={reset} disabled={busy}>Cancel</button></div></form><NoticeBox notice={notice}/>
       </section>}
       {!subjectFormOpen&&<section className="section-card"><NoticeBox notice={notice}/><div className="staff-heading"><h2>Subject catalogue <span className="count">{subjects.length}</span></h2><input aria-label="Search subjects" placeholder="Search subjects" value={query} onChange={e=>setQuery(e.target.value)} className="staff-search"/></div>
         {loading?<p role="status">Loading subjects…</p>:<ConfigurableTable listId="subjects" label="Subjects" rows={subjects.filter(s=>s.name.toLowerCase().includes(query.toLowerCase()))} className="staff-table" emptyMessage="No matching subjects." columns={[
-          {id:"id",label:"ID",defaultHidden:true,render:s=>s.id},
+          {id:"id",label:"ID",render:s=>s.id},
           {id:"name",label:"Subject",render:s=><strong>{s.name}</strong>},
           {id:"description",label:"Description",render:s=>s.description||"—"},
           {id:"actions",label:"Actions",render:s=><><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>{setEditing(s.id);setName(s.name);setDescription(s.description);setSubjectFormOpen(true);setNotice(null);}}>Edit</button><DeleteAction name={s.name} disabled={busy||loading} onConfirm={()=>void remove(s)}/></div></>}
@@ -109,6 +109,7 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
   const [notice,setNotice]=useState<Notice|null>(null);
   const [dirty,setDirty]=useState(false);
   const [excelImported,setExcelImported]=useState(false);
+  const [view,setView]=useState<"details"|"questions"|"excel">("details");
   const locked=!!record?.published||!!record?.attempt_count;
   const disabled=busy||locked;
   const section=draft.sections[sectionIndex];
@@ -148,7 +149,7 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
       if(existing)existing.questions.push(...s.questions);
       else merged.push({...s,questions:[...s.questions]});
     }
-    update({sections:merged});setExcelImported(true);setSectionIndex(firstIndex);setQuestionIndex(firstQuestion);
+    update({sections:merged});setExcelImported(true);setSectionIndex(firstIndex);setQuestionIndex(firstQuestion);setView("questions");
     setNotice({text:`${sections.reduce((n,s)=>n+s.questions.length,0)} questions added from Excel. Review and save the draft when ready.`,error:false});
   }
   function receive(d:Detail){setRecord(d);setDraft(toDraft(d));setDirty(false);setExcelImported(false);}
@@ -158,7 +159,8 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
     receive(result);return result;
   }
   async function save(publish=false){if(busy||locked)return;setNotice(null);
-    if(publish&&(!draft.sections.length||draft.sections.some(s=>!s.questions.length))){setNotice({text:"Add at least one question to every section before publishing.",error:true});return;}
+    const validation=validateDraft(draft);if(validation){const match=/^Section (\d+), question (\d+)/.exec(validation);setView(match||validation.startsWith("Choose a subject")?"questions":"details");if(match){setSectionIndex(Number(match[1])-1);setQuestionIndex(Number(match[2])-1);}setNotice({text:validation,error:true});return;}
+    if(publish&&(!draft.sections.length||draft.sections.some(s=>!s.questions.length))){setView("questions");setNotice({text:"Add at least one question to every section before publishing.",error:true});return;}
     if(publish&&!window.confirm("Publish this exam? Students will be able to start an attempt immediately."))return;
     setBusy(true);
     try{const saved=await saveDraft();if(publish){const result=await api<Detail>(`/staff/exams/${saved.id}/publish`,request("POST",{revision:saved.revision}));receive(result);}
@@ -167,29 +169,31 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
   }
   async function returnToDraft(){if(!record||busy||!window.confirm("Return this exam to draft? It will no longer be listed for students."))return;setBusy(true);setNotice(null);try{receive(await api<Detail>(`/staff/exams/${record.id}/return-to-draft`,request("POST",{revision:record.revision})));setNotice({text:"Exam returned to draft.",error:false});}catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}}
   async function duplicate(){if(!record||busy||(dirty&&!window.confirm("Duplicate the last saved version? Unsaved edits will be discarded.")))return;setBusy(true);setNotice(null);try{receive(await api<Detail>(`/staff/exams/${record.id}/duplicate`,request("POST")));setSectionIndex(0);setQuestionIndex(0);setNotice({text:"A new draft copy was created.",error:false});}catch(e){setNotice({text:message(e),error:true});}finally{setBusy(false);}}
-  return <div className="staff-editor">
-    <button className="exam-link" disabled={busy} onClick={()=>{if(!dirty||window.confirm("Discard unsaved exam changes?"))back();}}>← All exams</button>
+  return <div className="staff-editor compact-editor">
+    <div className="editor-header"><button className="exam-link" disabled={busy} onClick={()=>{if(!dirty||window.confirm("Discard unsaved exam changes?"))back();}}>← All exams</button>
     <div className="staff-heading"><div><h1>{record?(locked?"Exam details":"Edit exam"):"Create exam"}</h1><p className="sub">{record?.published?"Published · visible to students":dirty?"Unsaved changes":"Draft · not visible to students"}</p></div><div className="staff-actions">
       {locked?<>{record?.published&&!record.attempt_count&&<button className="secondary" disabled={busy} onClick={returnToDraft}>Return to draft</button>}<button className="primary" disabled={busy} onClick={duplicate}>Duplicate exam</button></>:<><button className="secondary" disabled={busy} onClick={()=>void save()}>Save draft</button><button className="primary" disabled={busy} onClick={()=>void save(true)}>{busy?"Working…":"Publish exam"}</button></>}
     </div></div>
-    <NoticeBox notice={notice}/>
+    <nav className="editor-tabs" aria-label="Exam editor"><button type="button" aria-pressed={view==="details"} onClick={()=>setView("details")}>Details</button><button type="button" aria-pressed={view==="questions"} onClick={()=>setView("questions")}>Questions <span>{count}</span></button>{(!locked||!!record?.question_count)&&<button type="button" aria-pressed={view==="excel"} onClick={()=>setView("excel")}>{locked?"Export Excel":"Import / export Excel"}</button>}<span className="editor-summary">{draft.sections.length} sections · {count} questions · {Number(maximum.toFixed(2))} marks</span></nav>
+    <NoticeBox notice={notice}/></div>
     {record?.published&&!record.attempt_count&&<p className="staff-callout">A published exam is read-only until returned to draft. If it belongs to a published set, duplicate it to make a new editable version.</p>}
     {!!record?.attempt_count&&<p className="staff-callout">This exam has student attempts. Its content and answer key are locked to preserve historical results. Duplicate it to make a new version.</p>}
-    <section className="section-card staff-metadata">
-      <h2>Exam information</h2><div className="staff-fields">
+    <section className="section-card compact-panel staff-metadata compact-form" hidden={view!=="details"}>
+      <div className="compact-fields exam-details-fields">
         <div><label htmlFor="exam-title">Exam title</label><input id="exam-title" value={draft.title} onChange={e=>update({title:e.target.value})} maxLength={200} placeholder="e.g. Gujarat Civil Services Mock 01" disabled={disabled}/></div>
         <div><label htmlFor="exam-duration">Duration (minutes)</label><input id="exam-duration" type="number" min="1" max="1440" step="1" value={draft.duration_minutes} onChange={e=>update({duration_minutes:e.target.value})} disabled={disabled}/></div>
-      </div>
-      <label htmlFor="exam-category">Exam category</label><select id="exam-category" value={draft.category_id??""} onChange={e=>update({category_id:Number(e.target.value)||null,set_id:null})} disabled={disabled}><option value="">Select category</option>{setup.categories.filter(c=>c.active||c.id===draft.category_id).map(c=><option key={c.id} value={c.id} disabled={!c.active}>{c.name}{!c.active?" (Archived)":""}</option>)}</select>
-      <label htmlFor="exam-type">Access type</label><select id="exam-type" value={draft.exam_type_code} onChange={e=>update({exam_type_code:e.target.value,set_id:null})} disabled={disabled}>{types.map(t=><option key={t.code} value={t.code}>{t.name}{t.allows_retakes?" · Retakes allowed":""}</option>)}</select>
-      {types.find(t=>t.code===draft.exam_type_code)?.requires_access&&<p className="sub">Paid access is locked until a purchase/access-grant mechanism is implemented.</p>}
-      {!record?<><label htmlFor="exam-set">Exam set (optional)</label><select id="exam-set" value={draft.set_id??""} disabled={disabled||!draft.category_id} onChange={e=>update({set_id:Number(e.target.value)||null})}><option value="">No set — individual exam</option>{setup.sets.filter(c=>c.category_id===draft.category_id&&c.exam_ids.length<100&&(c.access_type==="paid"||!types.find(t=>t.code===draft.exam_type_code)?.requires_access)).map(c=><option key={c.id} value={c.id}>{c.title} · {c.access_type} · {c.exam_ids.length} exams</option>)}</select><p className="sub">Create a draft under Exam sets first, or add this exam to a set later.</p></>:<p className="sub">Exam sets: {record.sets?.map(c=>c.title).join(", ")||"None"}. Manage membership in Exam sets.</p>}
-      <label htmlFor="exam-description">Description (optional)</label><textarea id="exam-description" value={draft.description} onChange={e=>update({description:e.target.value})} rows={2} maxLength={3000} disabled={disabled}/>
-      <div className="staff-totals"><div><strong>{draft.sections.length}</strong><span>Sections</span></div><div><strong>{count}</strong><span>Questions</span></div><div><strong>{Number(maximum.toFixed(2))}</strong><span>Total marks</span></div></div>
+      <div><label htmlFor="exam-category">Exam category</label><select id="exam-category" value={draft.category_id??""} onChange={e=>update({category_id:Number(e.target.value)||null,set_id:null})} disabled={disabled}><option value="">Select category</option>{setup.categories.filter(c=>c.active||c.id===draft.category_id).map(c=><option key={c.id} value={c.id} disabled={!c.active}>{c.name}{!c.active?" (Archived)":""}</option>)}</select></div>
+      <div><label htmlFor="exam-type">Access type</label><select id="exam-type" value={draft.exam_type_code} onChange={e=>update({exam_type_code:e.target.value,set_id:null})} disabled={disabled}>{types.map(t=><option key={t.code} value={t.code}>{t.name}{t.allows_retakes?" · Retakes allowed":""}</option>)}</select>
+      {types.find(t=>t.code===draft.exam_type_code)?.requires_access&&<p className="field-hint">Paid access requires a purchase or access grant.</p>}</div>
+      {!record?<div><label htmlFor="exam-set">Exam set (optional)</label><select id="exam-set" value={draft.set_id??""} disabled={disabled||!draft.category_id} onChange={e=>update({set_id:Number(e.target.value)||null})}><option value="">No set — individual exam</option>{setup.sets.filter(c=>c.category_id===draft.category_id&&c.exam_ids.length<100&&(c.access_type==="paid"||!types.find(t=>t.code===draft.exam_type_code)?.requires_access)).map(c=><option key={c.id} value={c.id}>{c.title} · {c.access_type} · {c.exam_ids.length} exams</option>)}</select><p className="field-hint">Choose a draft set now or add the exam later.</p></div>:<p className="field-hint">Exam sets: {record.sets?.map(c=>c.title).join(", ")||"None"}. Manage membership in Exam sets.</p>}
+      <div className="field-full"><label htmlFor="exam-description">Description (optional)</label><textarea id="exam-description" value={draft.description} onChange={e=>update({description:e.target.value})} rows={2} maxLength={3000} disabled={disabled}/></div></div>
+      <div className="editor-next staff-actions"><button type="button" className="secondary" onClick={()=>setView("questions")}>{locked?"View questions":"Add questions manually"} →</button>{!locked&&<button type="button" className="secondary" onClick={()=>setView("excel")}>Import Excel &amp; download sample →</button>}</div>
     </section>
+    <div className="compact-form excel-editor" hidden={view!=="excel"}>
     {record&&record.question_count>0&&<section className="section-card staff-heading"><div><h2>Export questions</h2><p className="sub">Export the last saved version with its answer key and translations.</p></div><WorkbookExport examId={record.id} disabled={busy}/></section>}
     {!locked&&<ExamWorkbook subjects={subjects} disabled={disabled} currentCount={count} canAppend={canAppend} onAppend={appendWorkbook}/>}
-    <div className="staff-builder">
+    </div>
+    <div className="staff-builder compact-form" hidden={view!=="questions"}>
       <aside className="section-card staff-sidebar"><h2>Sections by subject</h2>
         {draft.sections.map((s,i)=><button key={s.subject_id} className={`staff-nav-item ${i===sectionIndex?"active":""}`} onClick={()=>{setSectionIndex(i);setQuestionIndex(0);}}><span>{getName(s)}</span><small>{s.questions.length} {s.questions.length===1?"question":"questions"}</small></button>)}
         {!locked&&<div className="staff-add-section"><label htmlFor="add-subject">Add a subject section</label><select id="add-subject" value={subjectChoice} onChange={e=>setSubjectChoice(e.target.value)} disabled={busy||!available.length}><option value="">Select subject</option>{available.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><button className="secondary" onClick={addSection} disabled={busy||!subjectChoice}>+ Add section</button></div>}
@@ -201,19 +205,18 @@ function ExamEditor({initial,subjects,types,setup,back}:{initial:Detail|null;sub
         <div className="staff-question-nav">{section.questions.map((q,i)=><button className={i===questionIndex?"active":""} key={i} aria-label={`Question ${i+1}`} title={q.prompt.slice(0,100)} onClick={()=>setQuestionIndex(i)}>{i+1}</button>)}{!locked&&<button className="add-q" onClick={addQuestion} disabled={busy||count>=500}>+ Add question</button>}</div>
         {!question?<p className="sub">No questions yet. Add a question to this section.</p>:<div className="staff-question-editor">
           <div className="staff-heading"><h3>Question {questionIndex+1}</h3>{!locked&&<div className="staff-actions"><button className="secondary" disabled={busy||questionIndex===0} aria-label="Move question up" onClick={()=>{updateSection({questions:move(section.questions,questionIndex,-1)});setQuestionIndex(questionIndex-1);}}>↑</button><button className="secondary" disabled={busy||questionIndex===section.questions.length-1} aria-label="Move question down" onClick={()=>{updateSection({questions:move(section.questions,questionIndex,1)});setQuestionIndex(questionIndex+1);}}>↓</button><button className="secondary danger" disabled={busy} onClick={removeQuestion}>Remove question</button></div>}</div>
-          <label htmlFor="question-prompt">Question text</label><textarea id="question-prompt" rows={3} value={question.prompt} onChange={e=>updateQuestion({prompt:e.target.value})} maxLength={10000} disabled={disabled}/>
-          <label htmlFor="question-prompt-gu">Question text (Gujarati / ગુજરાતી, optional)</label><textarea id="question-prompt-gu" rows={3} value={question.prompt_gu??""} onChange={e=>updateQuestion({prompt_gu:e.target.value})} maxLength={10000} disabled={disabled}/>
+          <div className="compact-fields"><div><label htmlFor="question-prompt">Question text</label><textarea id="question-prompt" rows={3} value={question.prompt} onChange={e=>updateQuestion({prompt:e.target.value})} maxLength={10000} disabled={disabled}/></div>
+          <div><label htmlFor="question-prompt-gu">Question text (Gujarati / ગુજરાતી, optional)</label><textarea id="question-prompt-gu" rows={3} value={question.prompt_gu??""} onChange={e=>updateQuestion({prompt_gu:e.target.value})} maxLength={10000} disabled={disabled}/></div></div>
           <div className="staff-fields three"><div><label htmlFor="question-type">Answer type</label><select id="question-type" value={question.kind} onChange={e=>changeType(e.target.value as Question["kind"])} disabled={disabled}><option value="single">Single-select MCQ</option><option value="multiple">Multi-select MCQ</option></select></div><div><label htmlFor="positive-marks">Correct marks</label><input id="positive-marks" type="number" min="0.01" step="0.01" value={question.positive_marks} onChange={e=>updateQuestion({positive_marks:e.target.value})} disabled={disabled}/></div><div><label htmlFor="negative-marks">Wrong answer deduction</label><input id="negative-marks" type="number" min="0" step="0.01" value={question.negative_marks} onChange={e=>updateQuestion({negative_marks:e.target.value})} disabled={disabled}/></div></div>
           <div className="staff-heading"><div><h3>Answer options</h3><p className="sub">{question.kind==="single"?"Select exactly one correct answer.":"Select every correct answer."}</p></div>{!locked&&<button className="secondary" disabled={busy||question.options.length>=20} onClick={()=>updateQuestion({options:[...question.options,{label:"",label_gu:"",is_correct:false}]})}>+ Add option</button>}</div>
           <div className="staff-option-list">{question.options.map((o,i)=><div className={`staff-option ${o.is_correct?"correct":""}`} key={i}><input type={question.kind==="single"?"radio":"checkbox"} name="correct-option" checked={o.is_correct} onChange={()=>toggleCorrect(i)} aria-label={`Option ${i+1} is correct`} disabled={disabled}/><span>{String.fromCharCode(65+i)}</span><input aria-label={`Option ${i+1} text`} value={o.label} placeholder={`Option ${i+1}`} maxLength={2000} onChange={e=>setOption(i,{label:e.target.value})} disabled={disabled}/><input aria-label={`Option ${i+1} Gujarati translation`} value={o.label_gu??""} placeholder={`ગુજરાતી વિકલ્પ ${i+1}`} maxLength={2000} onChange={e=>setOption(i,{label_gu:e.target.value})} disabled={disabled}/>{!locked&&<button className="secondary" aria-label={`Remove option ${i+1}`} disabled={busy||question.options.length<=2} onClick={()=>updateQuestion({options:question.options.filter((_,j)=>j!==i)})}>×</button>}</div>)}</div>
-          <label htmlFor="explanation">Solution / explanation (optional)</label><textarea id="explanation" value={question.explanation} rows={3} maxLength={10000} onChange={e=>updateQuestion({explanation:e.target.value})} disabled={disabled}/>
-          <label htmlFor="explanation-gu">Solution / explanation (Gujarati, optional)</label><textarea id="explanation-gu" value={question.explanation_gu??""} rows={3} maxLength={10000} onChange={e=>updateQuestion({explanation_gu:e.target.value})} disabled={disabled}/>
+          <div className="compact-fields"><div><label htmlFor="explanation">Solution / explanation (optional)</label><textarea id="explanation" value={question.explanation} rows={3} maxLength={10000} onChange={e=>updateQuestion({explanation:e.target.value})} disabled={disabled}/></div>
+          <div><label htmlFor="explanation-gu">Solution / explanation (Gujarati, optional)</label><textarea id="explanation-gu" value={question.explanation_gu??""} rows={3} maxLength={10000} onChange={e=>updateQuestion({explanation_gu:e.target.value})} disabled={disabled}/></div></div>
           <div className="staff-actions"><button className="secondary" disabled={questionIndex===0} onClick={()=>setQuestionIndex(i=>i-1)}>Previous question</button><button className="secondary" disabled={questionIndex>=section.questions.length-1} onClick={()=>setQuestionIndex(i=>i+1)}>Next question</button>{!locked&&<button className="primary" disabled={busy||count>=500} onClick={addQuestion}>Add another question</button>}</div>
         </div>}
       </>:<p className="sub">Select or add a subject section to build the exam.</p>}
       </section>
     </div>
-    {!locked&&<div className="staff-bottom"><span className={notice?.error?"danger":""}>{notice?.text || (dirty?"Unsaved changes":record?"Changes saved":"New draft")}</span><div className="staff-actions"><button className="secondary" disabled={busy} onClick={()=>void save()}>Save draft</button><button className="primary" disabled={busy} onClick={()=>void save(true)}>Publish exam</button></div></div>}
   </div>;
 }
 
@@ -246,8 +249,8 @@ function ExamDashboard({active}:{active:boolean}){
     <NoticeBox notice={notice}/><div className="staff-totals"><div><strong>{exams.length}</strong><span>Total exams</span></div><div><strong>{exams.filter(e=>!e.published).length}</strong><span>Drafts</span></div><div><strong>{exams.filter(e=>e.published).length}</strong><span>Published</span></div></div>
     <section className="section-card"><div className="staff-heading"><h2>Exam catalogue</h2><div className="staff-actions"><input aria-label="Search exams" className="staff-search" placeholder="Search exams" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Exam category" className="staff-search" value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">All categories</option>{setup.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><select aria-label="Exam status" className="staff-search" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option value="draft">Draft</option><option value="published">Published</option></select><button className="secondary" disabled={loading||opening} onClick={load}>Refresh</button></div></div>
       {loading?<p role="status">Loading exams…</p>:<ConfigurableTable listId="exams" label="Exams" rows={shown} className="staff-table exam-catalogue" emptyMessage="No matching exams. Create a draft to get started." columns={[
-          {id:"id",label:"ID",defaultHidden:true,render:e=>e.id},
-          {id:"description",label:"Description",defaultHidden:true,render:e=>e.description||"—"},
+          {id:"id",label:"ID",render:e=>e.id},
+          {id:"description",label:"Description",render:e=>e.description||"—"},
           {id:"title",label:"Exam",render:e=><strong>{e.title}</strong>},
           {id:"sections",label:"Sections",render:e=>e.section_count},
           {id:"category",label:"Category",render:e=>e.category_name??"Uncategorized"},

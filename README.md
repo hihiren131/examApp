@@ -456,7 +456,7 @@ database backup before hosted migration.
 
 Admins have independent **Users**, **Settings** and **Payments** tabs. Users contains account management only. Settings groups authentication flags (`enable_otp`, `enable_captcha`) and payment configuration (`is_payment_enabled`, provider). Payments contains order recovery and financial operations. Teachers retain the shared Subjects, Exams, Exam categories, Exam sets and Catalogue dashboards, not admin settings or payment management.
 
-Select **Columns** on any management list (including both Catalogue views and all Payments tables) to choose visible fields. The selection is independent for each list, stored locally in the current browser, and can be restored to defaults. At least one field must remain selected; re-enable Actions to restore row controls after hiding that column. Student payment history uses the same selector. These preferences never change data or permissions. Run the preference regression tests with Node 22.18+ using `cd frontend && node --test tests/column-preferences.test.mjs`.
+Every management table (including Catalogue, Payments, Audit, workbook preview and student payment history) keeps all columns visible. Drag the divider at the right edge of a column header to change its width; double-click to restore that column’s default. Keyboard users can focus a divider, use Left/Right (Shift for larger steps), or press Home to reset. Widths are saved independently per table in the current browser, not the database. Wide lists scroll within their card. Run regression tests with Node 22.18+ using `cd frontend && node --test tests/*.test.mjs`.
 
 ### Optional authentication security (test environment)
 
@@ -535,7 +535,7 @@ Sign in as an administrator and open **Users**. Accounts are ordered Admin, Teac
 
 ### Admin Users screen layout
 
-The **Create User** button opens the account form in a dialog; no creation fields appear until it is opened. The **Columns** control lets the administrator choose visible user table fields (User ID, Username, Email, Role and Actions), with at least one retained. Choices are saved in the current browser's local storage and can be reset with **Restore defaults**. Edit/Delete actions remain available when the Actions column is selected.
+The **Create User** button opens a compact two-column account form in a dialog (single column on narrow screens). All user table fields remain available; resize widths using the header dividers.
 
 
 ### List-first authoring views
@@ -618,7 +618,7 @@ Admin, Teacher and Student logins end after five minutes of inactivity. Typing, 
 
 Under **Exam sets**, choose **Save draft** without publishing (an empty draft is allowed), then reopen via **Edit**. **Publish set** is a separate action and requires at least one published exam and no unpublished members. Only published sets appear on the public/student main page. Existing edit/delete guards preserve student attempts, enrollment and payment history.
 
-Under **Audit** (admin only), filter by action, record type or search text; choose visible columns and browse the newest-first pages. The audit records successful human management activity after release, including account/content changes, publishing, settings and manual finance operations, but does not store passwords, tokens, uploaded bytes, question text or answers. Existing financial events retain their dedicated audit history. No edit/delete audit endpoints are exposed.
+Under **Audit** (admin only), filter by action, record type or search text; resize columns and browse the newest-first pages. The audit records successful human management activity after release, including account/content changes, publishing, settings and manual finance operations, but does not store passwords, tokens, uploaded bytes, question text or answers. Existing financial events retain their dedicated audit history. No edit/delete audit endpoints are exposed.
 
 Migration `0013_sessions_audit` creates two new tables; back up the database before hosted migration. Existing logins must reauthenticate once because older JWTs have no durable session identifier. The migration does not delete or change existing user/exam/financial data.
 
@@ -642,3 +642,7 @@ Gujarati needs the same IDs, Question, corresponding Option A–D, and optional 
 Choose the default marks and your workbook, then **Validate & preview**. Review both languages, options/answers, types and marks; fix any sheet/row/column errors in Excel and re-upload. No existing questions change if validation fails or you cancel the preview. **Add questions to draft** appends to existing matching subject sections and creates missing sections for existing subjects; questions remain editable. Uploaded content is not persisted until **Save draft** or **Publish exam**. The final combined draft cannot exceed 500 questions or 100 sections. Saved exams have **Download saved questions (.xlsx)**; this includes sensitive staff-only answer keys, so keep exports private. The download is the last saved version, not unsaved edits. Excel imports require no database migration. The audit create/edit entry includes an editor-reported Excel workflow indicator, but not uploaded file data or answer keys.
 
 Limits: .xlsx only, 5 MiB upload, 32 MiB unpacked, 500 question rows per sheet. No macros, embedded objects, formulas or external workbook links. Run the isolated workbook integration test with `cd backend && python -m unittest discover -s tests -p 'test_exam_workbooks.py' -v`.
+
+### Compact staff authoring
+
+Create and edit forms use compact responsive fields. The exam editor separates Details, Questions and Import / export Excel; the sample workbook is available in the Excel section. Exam sets separate Details & exams from Promotion & pricing. Select a category, search the available exam list by title or ID, check multiple exams, and reorder or remove selections in the included list. Paid exams are shown but disabled for free sets. Selection persists across searches; changing category/access confirms removal of incompatible selections. Existing publication and membership rules still apply.

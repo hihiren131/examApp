@@ -105,8 +105,8 @@ function AdminDashboard({ user }: { user: User }) {
       </div>
       {notice && !createOpen && <p className={notice.error ? "message" : "message success"} role={notice.error ? "alert" : "status"}>{notice.message}</p>}
       {loading ? <p className="sub" role="status">Loading users…</p> : listError ? <p className="message" role="alert">{listError}</p> :
-        <ConfigurableTable listId="users" storageKey="examapp.admin.user-columns.v1" label="Users" rows={orderedUsers} className="admin-user-table" emptyMessage="No accounts found." columns={[
-          {id:"id",label:"User ID",defaultHidden:true,render:account=>account.id},
+        <ConfigurableTable listId="users" label="Users" rows={orderedUsers} className="admin-user-table" emptyMessage="No accounts found." columns={[
+          {id:"id",label:"User ID",render:account=>account.id},
           {id:"username",label:"Username",render:account=>account.username||"—"},
           {id:"email",label:"Email",render:account=><>{account.email}{account.id===user.id&&<small className="you"> (you)</small>}</>},
           {id:"role",label:"Role",render:account=><span className={`role-badge ${account.role}`}>{labels[account.role]}</span>},
@@ -124,16 +124,16 @@ function AdminDashboard({ user }: { user: User }) {
         }}>
           <div className="admin-modal-heading"><h2 id="create-user-title">Create User</h2><button type="button" className="secondary" aria-label="Close Create User dialog" disabled={busy} onClick={closeCreate}>✕</button></div>
           <p className="sub">Create an Admin, Teacher or Student account.</p>
-          <form onSubmit={createUser}>
-            <label htmlFor="new-role">Account role</label>
-            <select id="new-role" value={role} onChange={e=>setRole(e.target.value as Role)} disabled={busy}>{roles.map(r=><option key={r} value={r}>{labels[r]}</option>)}</select>
-            <label htmlFor="new-username">Username (optional)</label>
-            <input id="new-username" type="text" autoComplete="off" autoFocus placeholder="e.g. student01" value={username} onChange={e=>setUsername(e.target.value)} minLength={3} maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9_.\\-]{2,63}" disabled={busy}/>
-            <label htmlFor="new-email">Email address</label>
-            <input id="new-email" type="email" placeholder="name@example.com" value={email} onChange={e=>setEmail(e.target.value)} required disabled={busy}/>
-            <label htmlFor="new-password">Initial password</label>
-            <input id="new-password" type="password" autoComplete="new-password" placeholder="At least 8 characters" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} maxLength={128} required disabled={busy}/>
-            {notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.message}</p>}
+          <form className="compact-form" onSubmit={createUser}><div className="compact-fields">
+            <div><label htmlFor="new-role">Account role</label>
+            <select id="new-role" value={role} onChange={e=>setRole(e.target.value as Role)} disabled={busy}>{roles.map(r=><option key={r} value={r}>{labels[r]}</option>)}</select></div>
+            <div><label htmlFor="new-username">Username (optional)</label>
+            <input id="new-username" type="text" autoComplete="off" autoFocus placeholder="e.g. student01" value={username} onChange={e=>setUsername(e.target.value)} minLength={3} maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9_.\\-]{2,63}" disabled={busy}/></div>
+            <div><label htmlFor="new-email">Email address</label>
+            <input id="new-email" type="email" placeholder="name@example.com" value={email} onChange={e=>setEmail(e.target.value)} required disabled={busy}/></div>
+            <div><label htmlFor="new-password">Initial password</label>
+            <input id="new-password" type="password" autoComplete="new-password" placeholder="At least 8 characters" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} maxLength={128} required disabled={busy}/></div>
+            </div>{notice&&<p className={notice.error?"message":"message success"} role={notice.error?"alert":"status"}>{notice.message}</p>}
             <div className="admin-user-actions admin-modal-footer">
               <button type="button" className="secondary" onClick={closeCreate} disabled={busy}>Cancel</button>
               <button type="submit" className="primary" disabled={busy}>{busy?"Creating…":"Create User"}</button>
@@ -141,15 +141,15 @@ function AdminDashboard({ user }: { user: User }) {
           </form>
         </div>
       </div>}
-        {editing && <form className="admin-edit-form" onSubmit={saveEdit}>
+        {editing && <form className="admin-edit-form compact-form" onSubmit={saveEdit}>
           <h3>Edit account: {editing.username||editing.email}</h3>
           <p className="sub">Update the account or assign a new password. Existing exam data is retained.</p>
-          <label htmlFor="edit-email">Email</label><input id="edit-email" type="email" value={editEmail} onChange={e=>setEditEmail(e.target.value)} required disabled={busy}/>
-          <label htmlFor="edit-username">Username (optional)</label><input id="edit-username" value={editUsername} onChange={e=>setEditUsername(e.target.value)} minLength={3} maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9_.\\-]{2,63}" disabled={busy}/>
-          <label htmlFor="edit-role">Role</label><select id="edit-role" value={editRole} onChange={e=>setEditRole(e.target.value as Role)} disabled={busy||editing.id===user.id}>{roles.map(r=><option key={r} value={r}>{labels[r]}</option>)}</select>
-          <label htmlFor="edit-password">New password (optional, at least 12 characters)</label>
-          <input id="edit-password" type="password" value={editPassword} onChange={e=>setEditPassword(e.target.value)} minLength={12} maxLength={128} autoComplete="new-password" placeholder="Leave blank to keep current password" disabled={busy||editing.id===user.id}/>
-          <div className="admin-user-actions"><button type="submit" className="primary" disabled={busy}>{busy?"Saving…":"Save changes"}</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setEditing(null);setEditPassword("");}}>Cancel</button></div>
+          <div className="compact-fields"><div><label htmlFor="edit-email">Email</label><input id="edit-email" type="email" value={editEmail} onChange={e=>setEditEmail(e.target.value)} required disabled={busy}/></div>
+          <div><label htmlFor="edit-username">Username (optional)</label><input id="edit-username" value={editUsername} onChange={e=>setEditUsername(e.target.value)} minLength={3} maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9_.\\-]{2,63}" disabled={busy}/></div>
+          <div><label htmlFor="edit-role">Role</label><select id="edit-role" value={editRole} onChange={e=>setEditRole(e.target.value as Role)} disabled={busy||editing.id===user.id}>{roles.map(r=><option key={r} value={r}>{labels[r]}</option>)}</select></div>
+          <div><label htmlFor="edit-password">New password (optional, at least 12 characters)</label>
+          <input id="edit-password" type="password" value={editPassword} onChange={e=>setEditPassword(e.target.value)} minLength={12} maxLength={128} autoComplete="new-password" placeholder="Leave blank to keep current password" disabled={busy||editing.id===user.id}/></div>
+          </div><div className="admin-user-actions"><button type="submit" className="primary" disabled={busy}>{busy?"Saving…":"Save changes"}</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setEditing(null);setEditPassword("");}}>Cancel</button></div>
         </form>}
         {removing && <div className="admin-edit-form" role="group" aria-label="Confirm account deletion">
           <h3>Delete {removing.username||removing.email}?</h3>
